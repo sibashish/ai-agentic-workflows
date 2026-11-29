@@ -7,150 +7,252 @@ from vector_database_helper_gemini import (
     store_vector_object,
 )
 
-TABLE_NAME = "dba_runbooks"
+RUNBOOKS_TABLE = "dba_runbooks"
+STANDARDS_TABLE = "dba_architecture_standards"
 
 SAMPLE_RUNBOOKS = [
     (
         "Aurora MySQL High CPU & InnoDB Lock Wait Contention",
-        "Investigate InnoDB row lock waits using performance_schema.data_lock_waits and SHOW ENGINE INNODB STATUS. "
-        "Often caused by unindexed UPDATE queries or long-running batch jobs blocking OLTP transactions.",
+        "Investigate InnoDB row lock waits using performance_schema.data_lock_waits and SHOW ENGINE INNODB STATUS. Often caused by unindexed UPDATE queries or long-running batch jobs blocking OLTP transactions.",
         "aurora-mysql",
         {"engine": "Aurora MySQL 8.0", "severity": 1, "jira_ref": "DBRE-104"},
     ),
     (
         "Aurora Replica Lag Spike During Heavy Read Traffic",
-        "Check Aurora ReplicaLag in CloudWatch alongside BufferPoolHitRatio. Triggered by large analytical "
-        "table scans on reader nodes or heavy DDL replication replay.",
+        "Check Aurora ReplicaLag in CloudWatch alongside BufferPoolHitRatio. Triggered by large analytical table scans on reader nodes or heavy DDL replication replay.",
         "aurora-mysql",
         {"engine": "Aurora MySQL 8.0", "severity": 2, "jira_ref": "DBRE-118"},
     ),
     (
         "PostgreSQL Connection Pool Exhaustion (FATAL: remaining connection slots)",
-        "Resolve 'FATAL: remaining connection slots are reserved' by inspecting pg_stat_activity for idle-in-transaction "
-        "sessions and routing serverless apps through PgBouncer or AWS RDS Proxy.",
+        "Resolve FATAL remaining connection slots are reserved by inspecting pg_stat_activity for idle-in-transaction sessions and routing serverless apps through PgBouncer or AWS RDS Proxy.",
         "postgres",
         {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-142"},
     ),
     (
         "pgvector HNSW Index Build Out-of-Memory Error",
-        "When CREATE INDEX USING hnsw fails or spills to disk temp files, increase maintenance_work_mem to at least 1GB "
-        "for the session before building high-dimensional vector indexes.",
+        "When CREATE INDEX USING hnsw fails or spills to disk temp files, increase maintenance_work_mem to at least 1GB for the session before building high-dimensional vector indexes.",
         "postgres",
         {"engine": "PostgreSQL 17", "severity": 3, "jira_ref": "DBRE-159"},
     ),
     (
         "IAM Database Authentication Token Expiration Failure",
-        "Verify AWS Secrets Manager rotation permissions and ensure connection pools refresh SSL/TLS IAM auth tokens "
-        "before the 15-minute expiration window.",
+        "Verify AWS Secrets Manager rotation permissions and ensure connection pools refresh SSL/TLS IAM auth tokens before the 15-minute expiration window.",
         "security",
         {"engine": "Multi-Engine", "severity": 2, "jira_ref": "DBRE-171"},
     ),
 ]
 
+SAMPLE_STANDARDS = [
+    (
+        "Database Connectivity & Endpoint Reachability Standard",
+        "For connection timeouts, refused connections, or unreachable Aurora/Cloud SQL endpoints: 1) Verify DB instance status is available in AWS RDS/GCP Console. 2) Confirm inbound Security Group rules allow TCP 3306 (MySQL) or 5432 (PostgreSQL) from the client subnet. 3) Check VPC route tables, DNS resolution of writer/reader endpoints, and RDS Proxy / PgBouncer health. Escalation: #cloud-network-oncall.",
+        "Database Connectivity",
+        {
+            "standard_id": "STD-CONN-01",
+            "owner": "Core DBRE",
+            "confluence_url": "https://internal.corp",
+        },
+    ),
+    (
+        "Performance Tuning & Query Contention Standard",
+        "For high CPU, slow queries, lock waits, or replica lag: 1) Capture active sessions via SHOW FULL PROCESSLIST (MySQL) or pg_stat_activity (PostgreSQL). 2) Inspect EXPLAIN plans for missing composite indexes or full table scans. 3) Use ALGORITHM=INPLACE, LOCK=NONE (MySQL) or CREATE INDEX CONCURRENTLY (PostgreSQL) for zero-downtime DDL. Escalation: #db-performance.",
+        "Performance Tuning",
+        {
+            "standard_id": "STD-PERF-02",
+            "owner": "Core DBRE",
+            "confluence_url": "https://internal.corp",
+        },
+    ),
+    (
+        "Network, VPC Peering & DNS Routing Standard",
+        "For intermittent packet loss, cross-AZ latency, or PrivateLink failures: 1) Run VPC Reachability Analyzer between application ENI and database ENI. 2) Verify private hosted zone DNS TTLs and Transit Gateway attachments. Escalation: #netops-escalation.",
+        "Network",
+        {
+            "standard_id": "STD-NET-03",
+            "owner": "Cloud Infrastructure",
+            "confluence_url": "https://internal.corp",
+        },
+    ),
+    (
+        "Backup, Point-in-Time Recovery (PITR) & Failover Standard",
+        "For accidental data deletion, corrupted writes, or snapshot restore drills: 1) Never overwrite production in place; restore PITR to a clone cluster first. 2) Validate row counts and checksums before switching application DNS endpoints. Escalation: #db-disaster-recovery.",
+        "Backup and Recovery",
+        {
+            "standard_id": "STD-BKP-04",
+            "owner": "Core DBRE",
+            "confluence_url": "https://internal.corp",
+        },
+    ),
+    (
+        "Security, IAM Auth & TLS Encryption Standard",
+        "For authentication failures, expired certificates, or privilege errors: 1) Enforce sslmode=require using AWS RDS global CA bundle. 2) Rotate credentials via AWS Secrets Manager and avoid static superuser logins in app configs. Escalation: #infosec-db-guard.",
+        "Security",
+        {
+            "standard_id": "STD-SEC-05",
+            "owner": "Database Security",
+            "confluence_url": "https://internal.corp",
+        },
+    ),
+]
+
 
 class RelevanceCheck(BaseModel):
+    is_valid_db_issue: bool
+    relevant_standard_id: str | None
     relevant_jira_ids: list[str]
 
 
-def get_existing_row_count() -> int:
-    """Returns the current row count in dba_runbooks, or 0 if the table does not exist yet."""
+def get_table_row_count(table_name: str) -> int:
     with get_pg_connection(register_vec=False) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT to_regclass(%s);", (TABLE_NAME,))
-            row = cur.fetchone()
-            if row is None or row[0] is None:
+            cur.execute("SELECT to_regclass(%s);", (table_name,))
+            reg = cur.fetchone()
+            if reg is None or reg[0] is None:
                 return 0
-            cur.execute(f"SELECT COUNT(*) FROM {TABLE_NAME};")
-            count_row = cur.fetchone()
-            return int(count_row[0]) if count_row else 0
+            cur.execute(f"SELECT COUNT(*) FROM {table_name};")
+            row = cur.fetchone()
+            return int(row[0]) if row else 0
 
 
-def prompt_populate_table() -> None:
-    """Asks whether to populate the pgvector table, skipping if already populated or declined."""
-    init_vector_table(table_name=TABLE_NAME, dimensions=768)
-    existing_count = get_existing_row_count()
+def ensure_tables_ready() -> None:
+    init_vector_table(table_name=RUNBOOKS_TABLE, dimensions=768)
+    runbook_count = get_table_row_count(RUNBOOKS_TABLE)
+    print(f"Table {RUNBOOKS_TABLE} currently has {runbook_count} record(s).")
 
-    print(f"Table '{TABLE_NAME}' currently has {existing_count} record(s).")
-    choice = input("Would you like to populate the table with sample DBA runbooks? (yes/no): ").strip().lower()
+    if runbook_count == 0:
+        choice = input(f"Populate {RUNBOOKS_TABLE} with sample Jira runbooks? (yes/no): ").strip().lower()
+        if choice in ("y", "yes"):
+            for title, content, category, meta in SAMPLE_RUNBOOKS:
+                store_vector_object(title, content, category, meta, table_name=RUNBOOKS_TABLE)
+            print(f"  Populated {RUNBOOKS_TABLE} with {len(SAMPLE_RUNBOOKS)} runbooks.")
 
-    if choice not in ("y", "yes"):
-        print("Skipping table population. Using existing records.\n")
-        return
-
-    if existing_count > 0:
-        print(f"Table '{TABLE_NAME}' is already populated ({existing_count} rows). No action taken.\n")
-        return
-
-    print("Vectorizing and inserting DBA runbooks into pgvector...")
-    for title, content, category, meta in SAMPLE_RUNBOOKS:
-        obj_id = store_vector_object(
-            title=title,
-            content=content,
-            category=category,
-            metadata=meta,
-            table_name=TABLE_NAME,
-        )
-        print(f"  Stored ID={obj_id} [{meta['jira_ref']}] -> {title}")
-    print("Population complete.\n")
+    init_vector_table(table_name=STANDARDS_TABLE, dimensions=768)
+    standards_count = get_table_row_count(STANDARDS_TABLE)
+    if standards_count == 0:
+        print(f"Initializing and populating {STANDARDS_TABLE} with domain troubleshooting standards...")
+        for title, content, category, meta in SAMPLE_STANDARDS:
+            store_vector_object(title, content, category, meta, table_name=STANDARDS_TABLE)
+        print(f"  Populated {STANDARDS_TABLE} with {len(SAMPLE_STANDARDS)} domain playbooks.\n")
+    else:
+        print(f"Table {STANDARDS_TABLE} is ready ({standards_count} domain playbooks).\n")
 
 
-def run_rag_troubleshooting() -> None:
-    """Searches pgvector for matching Jira IDs and calls print_gemini directly on the user's query string."""
-    print("--- Hybrid Vector Jira Lookup + Direct Gemini Troubleshooting (Type 'exit' to quit) ---")
+def run_multi_table_rag() -> None:
+    print("--- Multi-Table Adaptive RAG Troubleshooting Assistant (Type exit to quit) ---")
 
     while True:
         symptom = input("\nEnter the symptom of the database error: ").strip()
         if not symptom or symptom.lower() in ("exit", "quit", "q"):
-            print("Exiting troubleshooting assistant.")
+            print("Exiting RAG troubleshooting assistant.")
             break
 
-        # 1. Semantic search on pgvector for top 2 closest historical Jira tickets
-        matches = search_vector_objects(
+        runbook_hits = search_vector_objects(
             query_text=symptom,
             search_type="dense",
             top_k=2,
-            table_name=TABLE_NAME,
+            table_name=RUNBOOKS_TABLE,
         )
 
-        print("\nTop 2 Semantic Search Matches from pgvector:")
-        for rank, item in enumerate(matches, start=1):
-            jira_id = item["metadata"].get("jira_ref", "N/A")
-            print(f"  #{rank}: [{jira_id}] {item['title']} (Similarity Score: {item['score']})")
+        standard_hits = search_vector_objects(
+            query_text=symptom,
+            search_type="dense",
+            top_k=1,
+            table_name=STANDARDS_TABLE,
+        )
+        matched_standard = standard_hits[0]
+        matched_category = matched_standard["category"]
+        standard_meta = matched_standard["metadata"]
+        standard_id = standard_meta.get("standard_id", "N/A")
+        confluence_url = standard_meta.get("confluence_url", "N/A")
+        standard_score = matched_standard["score"]
+        standard_content = matched_standard["content"]
 
-        # 2. Verify whether any returned Jira ticket truly applies to the user's symptom
-        candidate_context = "\n\n".join(
-            f"Jira ID: {m['metadata'].get('jira_ref', 'N/A')}\nTitle: {m['title']}\nContent: {m['content']}"
-            for m in matches
+        print(f"\nMatched Domain Category: {matched_category} ({standard_id}) | Score: {standard_score}")
+        print(f"Confluence Playbook URL: {confluence_url}")
+        print("Top 2 Historical Jira Matches:")
+
+        candidate_lines = []
+        for rank, item in enumerate(runbook_hits, start=1):
+            item_meta = item["metadata"]
+            jira_id = item_meta.get("jira_ref", "N/A")
+            item_title = item["title"]
+            item_score = item["score"]
+            item_content = item["content"]
+            print(f"  #{rank}: ({jira_id}) {item_title} | Score: {item_score}")
+            candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item_title}\nContent: {item_content}")
+
+        candidate_jiras_text = "\n\n".join(candidate_lines)
+
+        gate_prompt = (
+            f"User Query: {symptom}\n\n"
+            f"Candidate Domain Standard: [{standard_id}] {matched_category} - {standard_content}\n\n"
+            f"Candidate Jira Runbooks:\n{candidate_jiras_text}\n\n"
+            "Instructions:\n"
+            "1. Set is_valid_db_issue=True ONLY if the User Query is a legitimate database, cloud infrastructure, networking, or software engineering issue. If it is unrelated (e.g., weather, sports, cooking, general trivia), set is_valid_db_issue=False.\n"
+            "2. If is_valid_db_issue=True, return the standard_id ONLY if the Candidate Domain Standard genuinely applies to the query; otherwise return None.\n"
+            "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
         )
 
-        gate_result: RelevanceCheck = ask_gemini(
-            prompt=(
-                f"User Symptom: '{symptom}'\n\n"
-                f"Candidate Jira Runbooks:\n{candidate_context}\n\n"
-                f"Return ONLY the Jira IDs from the candidates above that genuinely solve the user's "
-                f"exact database engine and error symptom. If none truly solve it, return an empty list []."
-            ),
-            system_instruction="You are a strict technical triage filter. Do not include loosely related tickets.",
+        gate: RelevanceCheck = ask_gemini(
+            prompt=gate_prompt,
+            system_instruction="You are a strict technical triage gatekeeper. Reject off-topic queries and loosely related matches.",
             temperature=0.0,
             response_schema=RelevanceCheck,
         )
 
-        # 3. Display Jira IDs (or 'No relevant Jiras found') + direct Gemini troubleshooting on symptom
-        if gate_result.relevant_jira_ids:
-            print(f"\nRelevant Jira IDs Found: {', '.join(gate_result.relevant_jira_ids)}")
-            print("\nHere is some useful information:\n")
+        if not gate.is_valid_db_issue:
+            print("\nOff-topic query detected: This assistant only handles database and cloud infrastructure troubleshooting.")
+            print("-" * 65)
+            continue
+
+        if gate.relevant_standard_id == standard_id:
+            print(f"\nMatched Domain Category: {matched_category} ({standard_id}) | Score: {standard_score}")
+            print(f"Confluence Playbook URL: {confluence_url}")
+            standard_context = f"Internal Domain Playbook ({standard_id}) - {confluence_url}:\n{standard_content}"
         else:
-            print("\nNo relevant Jiras found, but here is some useful information:\n")
+            print("\nNo specific internal domain standard matched.")
+            standard_context = "None (Rely on general Senior DBA diagnostic best practices)."
+
+        allowed_ids = set(gate.relevant_jira_ids)
+        verified_jiras = [
+            item for item in runbook_hits if item["metadata"].get("jira_ref") in allowed_ids
+        ]
+
+        if verified_jiras:
+            joined_ids = ", ".join(gate.relevant_jira_ids)
+            print(f"Relevant Jira IDs Found: {joined_ids}")
+            jira_lines = [
+                f"- ({item['metadata'].get('jira_ref', 'N/A')}) {item['title']}: {item['content']}"
+                for item in verified_jiras
+            ]
+            jira_context = "\n".join(jira_lines)
+        else:
+            print("No relevant Jiras found.")
+            jira_context = "None (No specific past Jira incident matched this exact symptom)."
+
+        print("\nHere is some useful information:\n")
+
+        augmented_prompt = (
+            f"Reported Database Symptom:\n{symptom}\n\n"
+            f"Verified Internal Domain Playbook:\n{standard_context}\n\n"
+            f"Verified Historical Jira Runbooks:\n{jira_context}\n\n"
+            "Instructions:\n"
+            "1. Provide clear, step-by-step diagnostic and resolution steps for the reported symptom.\n"
+            "2. Cite any verified standard IDs, Confluence links, and Jira IDs provided above.\n"
+            "3. Do not fabricate internal policies or ticket numbers."
+        )
 
         print_gemini(
-            prompt=symptom,
-            system_instruction="You are a Senior Database Reliability Engineer. Provide clear, practical root causes and troubleshooting steps.",
-            temperature=0.2,
+            prompt=augmented_prompt,
+            system_instruction="You are a Senior Database Reliability Engineer delivering grounded, actionable incident guidance.",
+            temperature=0.1,
         )
 
         print("\n" + "-" * 65)
 
 
+
 if __name__ == "__main__":
-    prompt_populate_table()
-    run_rag_troubleshooting()
+    ensure_tables_ready()
+    run_multi_table_rag()
