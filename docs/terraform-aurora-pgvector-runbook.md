@@ -34,7 +34,7 @@ echo "Region: $AWS_REGION"
 # 3. Get your MacBook's current public IP CIDR for TCP 5432 access
 ### What Are We Doing With `MY_IP_CIDR`?
 
-```bash
+
 export MY_IP_CIDR="\$(curl -s https://checkip.amazonaws.com)/32"
 echo "Allowed CIDR: \$MY_IP_CIDR"
 ```
