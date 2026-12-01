@@ -37,7 +37,7 @@ echo "Region: $AWS_REGION"
 
 export MY_IP_CIDR="$(curl -s https://checkip.amazonaws.com)/32"
 echo "Allowed CIDR: $MY_IP_CIDR"
-```
+
 
 * **Purpose (Temporary Dev Access):** Fetches your current public IPv4 address (e.g., `74.125.209.166`) and appends `/32`—a CIDR mask locking all 32 IPv4 bits so **only your single device** can reach Aurora on TCP port `5432` during local development.
 * **Why Not Hardcode It in Git:** Because `allowed_cidr_blocks` is passed dynamically at runtime, your personal IP is never committed to GitHub. In production, Aurora sits in a private subnet (`publicly_accessible = false`) and allows traffic only from your backend container's Security Group ID—no laptop IPs needed.
@@ -55,6 +55,7 @@ echo "Allowed CIDR: $MY_IP_CIDR"
 ```bash
 aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[0].VpcId" --output text
 aws ec2 describe-subnets --query "Subnets[*].[SubnetId,AvailabilityZone,DefaultForAz]" --output table
+```
 ```
 
 ### 1.3 Bootstrap & Verify the S3 Remote State Bucket (Under $0.01/month)
