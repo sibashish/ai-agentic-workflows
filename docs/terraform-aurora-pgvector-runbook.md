@@ -131,6 +131,10 @@ aws sts assume-role \
 
 rm -f /tmp/trust-policy.json
 ```
+#### What Step 1.4 Does & How Future Terraform Runs Work
+* **What Step 1.4 Does:** Creates a dedicated deployment role (`TerraformDeployRole`) with a **Trust Policy** allowing your personal IAM user (`sibashish`) to step into it, attaches scoped permissions (RDS, VPC, Secrets Manager, S3), and verifies role assumption via **AWS STS (Security Token Service)**.
+* **One-Time Setup Only:** Steps 1 and 2 (`create-role` and `attach-role-policy`) are a **one-time account setup**—you never run them again once `TerraformDeployRole` exists.
+* **How Future Terraform Runs Handle It Automatically:** Because `environments/dev/main.tf` configures `assume_role { role_arn = ... }` inside the `provider "aws"` block, Terraform automatically calls AWS STS behind the scenes on every `terraform plan` and `terraform apply` to obtain temporary 1-hour credentials—no manual wrapper scripts or static admin keys needed.
 
 
 ---
