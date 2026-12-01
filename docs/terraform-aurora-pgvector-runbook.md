@@ -621,8 +621,10 @@ curl -sS "$RDS_CERT_URL" -o certs/global-bundle.pem
 openssl x509 -in certs/global-bundle.pem -noout -subject -dates
 ```
 
-#### Step 2: Pin the Certificate Authority in Terraform (`modules/aurora-pgvector/main.tf`)
-Inside `aws_rds_cluster_instance`, explicitly specify `ca_cert_identifier` (and `rds.force_ssl = 1` in `aws_rds_cluster_parameter_group`) so certificate rotations are tracked declaratively:
+#### Step 2: Verify Certificate Authority Pinning in Terraform (modules/aurora-pgvector/main.tf)
+> **Note (Reference Only — Already Included in Category 2):** This HCL block is already configured inside `terraform/modules/aurora-pgvector/main.tf` and was applied during `terraform apply`. It is documented here to explain *why* pinning `ca_cert_identifier` prevents unexpected TLS certificate drift when AWS rotates regional root CAs, and *how* `rds.force_ssl = 1` rejects unencrypted client connections at the database engine level. Do not re-run this block—proceed directly to Step 3.
+
+Inside `aws_rds_cluster_instance`, make sure that the following are specified `ca_cert_identifier` (and `rds.force_ssl = 1` in `aws_rds_cluster_parameter_group`) so certificate rotations are tracked declaratively:
 
 ```hcl
 resource "aws_rds_cluster_instance" "nodes" {
