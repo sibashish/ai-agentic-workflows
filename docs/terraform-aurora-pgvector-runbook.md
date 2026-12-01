@@ -653,20 +653,110 @@ psql "host=${WRITER_HOST} port=5432 dbname=consensus_db user=dba_admin sslmode=v
 ```
 *(Expected output: `ssl = t`, `version = TLSv1.3`.)*
 
-#### Step 4: Enforce `verify-full` in Python (`psycopg.connect`)
-Configure your `.env` and `get_pg_connection()` helper to pass `sslmode="verify-full"` and `sslrootcert="certs/global-bundle.pem"` whenever connecting to AWS Aurora:
+#### Step 4: Save Aurora Settings to `.env` & Install `boto3`
+Append your Aurora cluster endpoint and Secrets Manager ARN to your gitignored `.env` file at the repository root (`/Users/sibashish/projects/ai-agentic-workflows/.env`), and install `boto3` inside `.venv` so Python can fetch your password dynamically at runtime:
+
+```bash
+cd /Users/sibashish/projects/ai-agentic-workflows
+
+# 1. Export Terraform outputs if not already in your current shell
+WRITER_HOST=$(terraform -chdir=terraform/environments/dev output -raw writer_endpoint)
+SECRET_ARN=$(terraform -chdir=terraform/environments/dev output -raw master_secret_arn)
+
+# 2. Append Aurora configuration to .env (never commit .env to Git)
+cat << EOF >> .env
+
+# AWS Aurora PostgreSQL (pgvector) Configuration
+AURORA_DB_HOST=${WRITER_HOST}
+AURORA_DB_PORT=5432
+AURORA_DB_NAME=consensus_db
+AURORA_DB_USER=dba_admin
+AURORA_SECRET_ARN=${SECRET_ARN}
+AURORA_SSL_ROOT_CERT=certs/global-bundle.pem
+AWS_REGION=us-east-1
+EOF
+
+# 3. Activate .venv and install boto3 for Secrets Manager lookup
+source .venv/bin/activate
+pip install boto3
+```
+
+---
+
+#### Step 5: Add `get_pg_connection()` to `helper/vector_database_helper_gemini.py`
+Open **`helper/vector_database_helper_gemini.py`** (located at `/Users/sibashish/projects/ai-agentic-workflows/helper/vector_database_helper_gemini.py`) and add `get_aurora_password()` and `get_pg_connection(db_target="docker")`:
 
 ```python
-conn = psycopg.connect(
-    host=os.getenv("AURORA_DB_HOST"),
-    port=5432,
-    dbname="consensus_db",
-    user="dba_admin",
-    password=aurora_password,
-    sslmode="verify-full",
-    sslrootcert="certs/global-bundle.pem",
-)
+import json
+import os
+import boto3
+import psycopg
+
+def get_aurora_password(secret_arn: str, region: str = "us-east-1") -> str:
+    """Fetch the auto-generated Aurora master password from AWS Secrets Manager."""
+    client = boto3.client("secretsmanager", region_name=region)
+    response = client.get_secret_value(SecretId=secret_arn)
+    return json.loads(response["SecretString"])["password"]
+
+def get_pg_connection(db_target: str = "docker"):
+    """Return a psycopg connection to local Docker pgvector or AWS Aurora (verify-full TLS)."""
+    if db_target == "aurora":
+        aurora_password = get_aurora_password(
+            secret_arn=os.environ["AURORA_SECRET_ARN"],
+            region=os.getenv("AWS_REGION", "us-east-1"),
+        )
+        return psycopg.connect(
+            host=os.environ["AURORA_DB_HOST"],
+            port=int(os.getenv("AURORA_DB_PORT", "5432")),
+            dbname=os.getenv("AURORA_DB_NAME", "consensus_db"),
+            user=os.getenv("AURORA_DB_USER", "dba_admin"),
+            password=aurora_password,
+            sslmode="verify-full",
+            sslrootcert=os.getenv("AURORA_SSL_ROOT_CERT", "certs/global-bundle.pem"),
+        )
+
+    # Default: local Docker pgvector container
+    return psycopg.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        port=int(os.getenv("DB_PORT", "5432")),
+        dbname=os.getenv("DB_NAME", "consensus_db"),
+        user=os.getenv("DB_USER", "postgres"),
+        password=os.getenv("DB_PASSWORD", "postgres"),
+    )
 ```
+
+---
+
+#### Step 6: Wire `--db-target` into `vectordb_rag_troubleshooting.py` & Test End-to-End
+1. Open **`vectordb_rag_troubleshooting.py`** (at `/Users/sibashish/projects/ai-agentic-workflows/vectordb_rag_troubleshooting.py`) and add `--db-target` to your `argparse.ArgumentParser`:
+   ```python
+   parser.add_argument(
+       "--db-target",
+       choices=["docker", "aurora"],
+       default="docker",
+       help="Target PostgreSQL backend: local 'docker' (default) or AWS 'aurora'.",
+   )
+   ```
+2. Pass `db_target=args.db_target` into `get_pg_connection(db_target=args.db_target)`.
+3. Run your RAG ingestion and troubleshooting query against AWS Aurora:
+   ```bash
+   python3 vectordb_rag_troubleshooting.py --db-target aurora
+   ```
+
+---
+
+#### Step 7: FinOps Cleanup When Done Testing (`terraform destroy`)
+To avoid paying hourly AWS charges (`~$0.073/hr`) while your dev cluster is idle, tear it down cleanly when you finish testing:
+
+```bash
+cd /Users/sibashish/projects/ai-agentic-workflows/terraform/environments/dev
+eval "\$(aws configure export-credentials --format env)"
+
+terraform destroy -auto-approve \
+  -var="assume_role_arn=arn:aws:iam::\${ACCOUNT_ID}:role/TerraformDeployRole" \
+  -var="my_ip_cidr=\${MY_IP_CIDR}"
+```
+
 
 ---
 
