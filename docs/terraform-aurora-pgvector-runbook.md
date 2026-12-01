@@ -479,6 +479,19 @@ output "master_secret_arn" {
 ```
 
 ### 2.4 Validate & Apply
+> **Quick Fix — Refresh Expired AWS CLI Session (`ExpiredToken`):**
+> Browser-based `aws login` sessions and exported `AWS_SESSION_TOKEN` variables expire automatically after ~1 hour. Whenever Terraform or Python (`boto3`) throws `ExpiredToken: The security token included in the request is expired`, run these three commands to refresh your session:
+> ```bash
+> # 1. Clear old expired session variables from your current shell
+> unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION
+>
+> # 2. Re-authenticate via browser
+> aws login
+>
+> # 3. Export fresh temporary credentials into your terminal environment
+> eval "\$(aws configure export-credentials --format env)"
+> ```
+
 
 ```bash
 cd terraform/environments/dev
@@ -655,6 +668,20 @@ psql "host=${WRITER_HOST} port=5432 dbname=consensus_db user=dba_admin sslmode=v
 
 #### Step 4: Save Aurora Settings to `.env` & Install `boto3`
 Append your Aurora cluster endpoint and Secrets Manager ARN to your gitignored `.env` file at the repository root (`/Users/sibashish/projects/ai-agentic-workflows/.env`), and install `boto3` inside `.venv` so Python can fetch your password dynamically at runtime:
+
+> **Quick Fix — Refresh Expired AWS CLI Session (`ExpiredToken`):**
+> Browser-based `aws login` sessions and exported `AWS_SESSION_TOKEN` variables expire automatically after ~1 hour. Whenever Terraform or Python (`boto3`) throws `ExpiredToken: The security token included in the request is expired`, run these three commands to refresh your session:
+> ```bash
+> # 1. Clear old expired session variables from your current shell
+> unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION
+>
+> # 2. Re-authenticate via browser
+> aws login
+>
+> # 3. Export fresh temporary credentials into your terminal environment
+> eval "\$(aws configure export-credentials --format env)"
+> ```
+
 
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows
