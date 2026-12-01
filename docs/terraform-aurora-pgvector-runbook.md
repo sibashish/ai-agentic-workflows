@@ -196,6 +196,17 @@ terraform {
 ```
 
 #### File B: `terraform/modules/aurora-pgvector/variables.tf`
+#### Pre-Check: Query Supported Aurora PostgreSQL Engine Versions
+AWS periodically retires older minor engine versions in each region. Before defining `engine_version` in `variables.tf`, verify the latest active `16.x` version in your target region (pick the standard version, **not** `-limitless`):
+
+```bash
+aws rds describe-db-engine-versions \
+  --engine aurora-postgresql \
+  --query "DBEngineVersions[?starts_with(EngineVersion, '16.')].EngineVersion" \
+  --output text
+```
+*(Example output: `16.8  16.9  16.10  16.11  16.13  16.14  16.15` → use `16.15`.)*
+
 ```hcl
 variable "environment" {
   description = "Deployment environment (dev, staging, prod)"
