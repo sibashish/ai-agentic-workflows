@@ -114,7 +114,7 @@ cat << EOF > /tmp/trust-policy.json
   "Statement": [
     {
       "Effect": "Allow",
-      "Principal": { "AWS": "\${CALLER_ARN}" },
+      "Principal": { "AWS": "${CALLER_ARN}" },
       "Action": "sts:AssumeRole"
     }
   ]
@@ -130,7 +130,7 @@ aws iam attach-role-policy --role-name TerraformDeployRole --policy-arn arn:aws:
 
 # 3. Verify impersonation works via AWS STS
 aws sts assume-role \
-  --role-arn "arn:aws:iam::\${ACCOUNT_ID}:role/TerraformDeployRole" \
+  --role-arn "arn:aws:iam::${ACCOUNT_ID}:role/TerraformDeployRole" \
   --role-session-name "verify-terraform-impersonation" \
   --query "AssumedRoleUser.Arn" --output text
 
