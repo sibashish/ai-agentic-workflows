@@ -5,3 +5,9 @@ __pycache__/
 .venv/
 venv/
 notes/
+
+# Terraform local cache & state
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
