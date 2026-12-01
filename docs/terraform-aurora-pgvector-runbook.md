@@ -67,7 +67,7 @@ Create one central S3 bucket to hold `terraform.tfstate` securely with versionin
 
 ```bash
 export AWS_REGION="us-east-1"
-export ACCOUNT_ID="094793112767"
+export ACCOUNT_ID="<YOUR_ACCOUNT_ID>"
 export TF_STATE_BUCKET="sibashish-tfstate-${ACCOUNT_ID}-${AWS_REGION}"
 
 aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region "$AWS_REGION"
@@ -84,7 +84,7 @@ aws s3api get-bucket-versioning --bucket "$TF_STATE_BUCKET"
 * **What Those 4 Commands Do:** They create **one central S3 state vault** (`sibashish-tfstate-<account-id>-us-east-1`), turn on **versioning** (so you can roll back accidental state changes), enable **AES-256 encryption** at rest, and block all public access (`<$0.01/month` total cost).
 * **How Separate Clusters Are Stored Under One Bucket:** You never create a new S3 bucket per database. Instead, each cluster's `backend "s3"` block defines a unique, human-readable **`key`** path, causing S3 to store each cluster's state file in its own isolated folder:
   ```text
-  s3://sibashish-tfstate-094793112767-us-east-1/
+  s3://sibashish-tfstate-<YOUR_ACCOUNT_ID>-us-east-1/
   ├── aurora-pgvector/
   │   ├── dev/terraform.tfstate           # Dev Aurora pgvector cluster
   │   └── prod/terraform.tfstate          # Prod Aurora pgvector cluster
