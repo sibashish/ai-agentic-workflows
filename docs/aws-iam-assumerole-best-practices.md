@@ -6,7 +6,7 @@
 
 ## 1. Are You Using `TerraformDeployRole` When You Are NOT Running Terraform?
 
-**No.** Whenever you run standard AWS CLI commands (`aws s3 ls`, `aws rds describe-db-clusters`, `aws rds stop-db-cluster`) or run your Python RAG application (`vectordb_rag_troubleshooting.py`), you are authenticated **solely as your personal IAM user (`arn:aws:iam::<account-id>:user/sibashish`)**—not `TerraformDeployRole`.
+**No.** Whenever you run standard AWS CLI commands (`aws s3 ls`, `aws rds describe-db-clusters`, `aws rds stop-db-cluster`) or run your Python RAG application (`vectordb_rag_troubleshooting.py`), you are authenticated **solely as your personal IAM user (`arn:aws:iam::<Your Account ID>:user/sibashish`)**—not `TerraformDeployRole`.
 
 | **Tool / Workflow** | **Active AWS Identity** | **How It Authenticates** |
 | :--- | :--- | :--- |
