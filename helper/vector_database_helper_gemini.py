@@ -1,6 +1,8 @@
+import json
 import logging
 import os
 from typing import Any, Literal
+import boto3
 import psycopg
 from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
@@ -14,20 +16,52 @@ load_dotenv()
 logger = logging.getLogger("vector_db_helper")
 
 SearchMode = Literal["dense", "sparse", "hybrid", "hybrid_rerank"]
+DbTarget = Literal["docker", "aurora"]
+
+_AURORA_PASSWORD_CACHE: dict[str, str] = {}
 
 
 class RerankedList(BaseModel):
     ordered_ids: list[int]
 
 
-def get_pg_connection(db_url: str | None = None, register_vec: bool = True) -> psycopg.Connection:
+def get_aurora_password(secret_arn: str, region: str = "us-east-1") -> str:
+    """Fetch and cache the auto-generated Aurora master password from AWS Secrets Manager."""
+    if secret_arn not in _AURORA_PASSWORD_CACHE:
+        client = boto3.client("secretsmanager", region_name=region)
+        response = client.get_secret_value(SecretId=secret_arn)
+        _AURORA_PASSWORD_CACHE[secret_arn] = json.loads(response["SecretString"])["password"]
+    return _AURORA_PASSWORD_CACHE[secret_arn]
+
+
+def get_pg_connection(
+    db_url: str | None = None,
+    register_vec: bool = True,
+    db_target: DbTarget | None = None,
+) -> psycopg.Connection:
     """
-    Opens a PostgreSQL connection with optional pgvector type registration.
+    Opens a PostgreSQL connection to local Docker (default) or AWS Aurora (verify-full TLS).
     Set register_vec=False before 'CREATE EXTENSION vector' has been run on a fresh DB.
     """
-    target_url = db_url or os.getenv("DATABASE_URL")
-    if target_url:
-        conn = psycopg.connect(target_url)
+    effective_target = db_target or os.getenv("DB_TARGET", "docker")
+
+    if db_url:
+        conn = psycopg.connect(db_url)
+    elif effective_target == "aurora":
+        secret_arn = os.environ["AURORA_SECRET_ARN"]
+        region = os.getenv("AWS_REGION", "us-east-1")
+        aurora_password = get_aurora_password(secret_arn, region=region)
+        conn = psycopg.connect(
+            host=os.environ["AURORA_DB_HOST"],
+            port=int(os.getenv("AURORA_DB_PORT", "5432")),
+            dbname=os.getenv("AURORA_DB_NAME", "consensus_db"),
+            user=os.getenv("AURORA_DB_USER", "dba_admin"),
+            password=aurora_password,
+            sslmode="verify-full",
+            sslrootcert=os.getenv("AURORA_SSL_ROOT_CERT", "certs/global-bundle.pem"),
+        )
+    elif os.getenv("DATABASE_URL"):
+        conn = psycopg.connect(os.environ["DATABASE_URL"])
     else:
         conn = psycopg.connect(
             host=os.getenv("DB_HOST", "localhost"),
@@ -37,6 +71,7 @@ def get_pg_connection(db_url: str | None = None, register_vec: bool = True) -> p
             password=os.getenv("POSTGRES_PASSWORD"),
             sslmode=os.getenv("DB_SSLMODE", "prefer"),
         )
+
     if register_vec:
         register_vector(conn)
     return conn
@@ -46,9 +81,10 @@ def init_vector_table(
     table_name: str = "vector_objects",
     dimensions: int = 768,
     db_url: str | None = None,
+    db_target: DbTarget | None = None,
 ) -> None:
     """Enables pgvector, creates the storage table, and builds HNSW + GIN indexes."""
-    with get_pg_connection(db_url, register_vec=False) as conn:
+    with get_pg_connection(db_url, register_vec=False, db_target=db_target) as conn:
         with conn.cursor() as cur:
             cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
             conn.commit()
@@ -92,12 +128,13 @@ def store_vector_object(
     table_name: str = "vector_objects",
     dimensions: int = 768,
     db_url: str | None = None,
+    db_target: DbTarget | None = None,
 ) -> int:
     """Vectorizes content and stores the record + metadata in PostgreSQL, returning its new ID."""
     vector = text_to_vector(content, dimensions=dimensions)
     meta_payload = Jsonb(metadata or {})
 
-    with get_pg_connection(db_url) as conn:
+    with get_pg_connection(db_url, db_target=db_target) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 f"""
@@ -121,9 +158,10 @@ def get_vector_object(
     object_id: int,
     table_name: str = "vector_objects",
     db_url: str | None = None,
+    db_target: DbTarget | None = None,
 ) -> dict[str, Any] | None:
     """Retrieves a single stored vector object and its metadata by primary key ID."""
-    with get_pg_connection(db_url) as conn:
+    with get_pg_connection(db_url, db_target=db_target) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 f"""
@@ -146,6 +184,7 @@ def search_vector_objects(
     table_name: str = "vector_objects",
     dimensions: int = 768,
     db_url: str | None = None,
+    db_target: DbTarget | None = None,
 ) -> list[dict[str, Any]]:
     """
     Unified retrieval interface supporting 4 production search modes:
@@ -163,7 +202,7 @@ def search_vector_objects(
     filter_params: list[Any] = [category_filter] if category_filter else []
     fetch_limit = top_k * 3 if search_type == "hybrid_rerank" else top_k
 
-    with get_pg_connection(db_url) as conn:
+    with get_pg_connection(db_url, db_target=db_target) as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             if search_type == "dense":
                 query_vector = text_to_vector(query_text, dimensions=dimensions)
@@ -199,7 +238,7 @@ def search_vector_objects(
                 cur.execute(sql, params)
                 results = cur.fetchall()
 
-            else:  # 'hybrid' or 'hybrid_rerank'
+            else:
                 query_vector = text_to_vector(query_text, dimensions=dimensions)
                 sql = f"""
                     WITH scored AS (
@@ -216,7 +255,7 @@ def search_vector_objects(
                     SELECT
                         id, title, category, content, metadata,
                         ROUND(sparse_score::numeric, 4) AS sparse_score,
-                        ROUND(dense_score::numeric, 4) AS dense_score,
+ROUND(dense_score::numeric, 4) AS dense_score,
                         ROUND(((sparse_score * %s) + (dense_score * %s))::numeric, 4) AS score
                     FROM scored
                     ORDER BY score DESC
