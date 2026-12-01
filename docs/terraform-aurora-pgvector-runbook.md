@@ -353,6 +353,7 @@ resource "aws_rds_cluster_instance" "nodes" {
     ignore_changes = [engine_version]
   }
 }
+```
 ### File D: `terraform/modules/aurora-pgvector/outputs.tf`
 
 ```hcl
