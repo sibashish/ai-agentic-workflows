@@ -1,6 +1,6 @@
 import statistics as stats
 from pydantic import BaseModel, Field
-from gemini_helper import ask_gemini, format_prompt, print_gemini
+from helper.gemini_helper import ask_gemini, format_prompt, print_gemini
 
 
 # --- Pydantic Schemas for Structured Step 1 Outputs ---

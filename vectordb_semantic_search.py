@@ -1,5 +1,5 @@
-from gemini_helper import ask_gemini
-from vector_database_helper_gemini import (
+from helper.gemini_helper import ask_gemini
+from helper.vector_database_helper_gemini import (
     get_pg_connection,
     get_vector_object,
     init_vector_table,

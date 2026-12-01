@@ -7,7 +7,7 @@ from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
-from gemini_helper import ask_gemini, text_to_vector
+from helper.gemini_helper import ask_gemini, text_to_vector
 
 load_dotenv()
 
