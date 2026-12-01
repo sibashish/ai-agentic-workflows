@@ -61,20 +61,40 @@ aws ec2 describe-subnets --query "Subnets[*].[SubnetId,AvailabilityZone,DefaultF
 Create one central S3 bucket to hold `terraform.tfstate` securely with versioning, encryption, and public-access blocks:
 
 ```bash
-export ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
-export TF_STATE_BUCKET="sibashish-tfstate-\({ACCOUNT_ID}-\){AWS_REGION}"
+export AWS_REGION="us-east-1"
+export ACCOUNT_ID="094793112767"
+export TF_STATE_BUCKET="sibashish-tfstate-${ACCOUNT_ID}-${AWS_REGION}"
 
-# 1. Create bucket, enable versioning, enable encryption, and block public access
-aws s3api create-bucket --bucket "\(TF_STATE_BUCKET" --region "\)AWS_REGION"
-aws s3api put-bucket-versioning --bucket "\$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
-aws s3api put-bucket-encryption --bucket "\$TF_STATE_BUCKET" \
+aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region "$AWS_REGION"
+aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-bucket-encryption --bucket "$TF_STATE_BUCKET" \
   --server-side-encryption-configuration '{"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}'
-aws s3api put-public-access-block --bucket "\$TF_STATE_BUCKET" \
+aws s3api put-public-access-block --bucket "$TF_STATE_BUCKET" \
   --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
 
-# 2. Verify bucket exists and versioning is active
-aws s3api get-bucket-versioning --bucket "\$TF_STATE_BUCKET"
+aws s3api get-bucket-versioning --bucket "$TF_STATE_BUCKET"
+
 ```
+#### What Step 1.3 Does & How Multi-Cluster State Files Are Organized
+* **What Those 4 Commands Do:** They create **one central S3 state vault** (`sibashish-tfstate-<account-id>-us-east-1`), turn on **versioning** (so you can roll back accidental state changes), enable **AES-256 encryption** at rest, and block all public access (`<$0.01/month` total cost).
+* **How Separate Clusters Are Stored Under One Bucket:** You never create a new S3 bucket per database. Instead, each cluster's `backend "s3"` block defines a unique, human-readable **`key`** path, causing S3 to store each cluster's state file in its own isolated folder:
+  ```text
+  s3://sibashish-tfstate-094793112767-us-east-1/
+  ├── aurora-pgvector/
+  │   ├── dev/terraform.tfstate           # Dev Aurora pgvector cluster
+  │   └── prod/terraform.tfstate          # Prod Aurora pgvector cluster
+  └── aurora-mysql/
+      └── dev/terraform.tfstate           # Dev Aurora MySQL cluster
+  ```
+* **How to Inspect & Access Any Cluster's State by Name:**
+  ```bash
+  # List all cluster state files across the bucket
+  aws s3 ls "s3://${TF_STATE_BUCKET}/" --recursive
+
+  # Pull or inspect a specific cluster's state via Terraform CLI
+  terraform state list
+  ```
+
 
 ### 1.4 Create & Test IAM Role Impersonation (`TerraformDeployRole`)
 Instead of deploying with standing admin keys, create a dedicated IAM role that Terraform assumes via temporary 1-hour AWS STS credentials:
