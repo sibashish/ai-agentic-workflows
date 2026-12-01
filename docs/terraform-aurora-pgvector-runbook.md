@@ -57,20 +57,46 @@ aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[0].VpcI
 aws ec2 describe-subnets --query "Subnets[*].[SubnetId,AvailabilityZone,DefaultForAz]" --output table
 ```
 
-### 1.3 Bootstrap & Verify the S3 Remote State Bucket (` /tmp/trust-policy.json
+### 1.3 Bootstrap & Verify the S3 Remote State Bucket (Under $0.01/month)
+Create one central S3 bucket to hold `terraform.tfstate` securely with versioning, encryption, and public-access blocks:
+
+```bash
+export ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
+export TF_STATE_BUCKET="sibashish-tfstate-\({ACCOUNT_ID}-\){AWS_REGION}"
+
+# 1. Create bucket, enable versioning, enable encryption, and block public access
+aws s3api create-bucket --bucket "\(TF_STATE_BUCKET" --region "\)AWS_REGION"
+aws s3api put-bucket-versioning --bucket "\$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
+aws s3api put-bucket-encryption --bucket "\$TF_STATE_BUCKET" \
+  --server-side-encryption-configuration '{"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]}'
+aws s3api put-public-access-block --bucket "\$TF_STATE_BUCKET" \
+  --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+
+# 2. Verify bucket exists and versioning is active
+aws s3api get-bucket-versioning --bucket "\$TF_STATE_BUCKET"
+```
+
+### 1.4 Create & Test IAM Role Impersonation (`TerraformDeployRole`)
+Instead of deploying with standing admin keys, create a dedicated IAM role that Terraform assumes via temporary 1-hour AWS STS credentials:
+
+```bash
+CALLER_ARN=\$(aws sts get-caller-identity --query Arn --output text)
+
+# 1. Create Trust Policy allowing your personal identity to assume this role
+cat << EOF > /tmp/trust-policy.json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
       "Effect": "Allow",
-      "Principal": { "AWS": "${CALLER_ARN}" },
+      "Principal": { "AWS": "\${CALLER_ARN}" },
       "Action": "sts:AssumeRole"
     }
   ]
 }
 EOF
 
-# 2. Create the IAM Role & attach least-privilege policies for RDS, VPC, Secrets & S3 State
+# 2. Create the IAM Role & attach policies for RDS, VPC, Secrets & S3 State
 aws iam create-role --role-name TerraformDeployRole --assume-role-policy-document file:///tmp/trust-policy.json
 aws iam attach-role-policy --role-name TerraformDeployRole --policy-arn arn:aws:iam::aws:policy/AmazonRDSFullAccess
 aws iam attach-role-policy --role-name TerraformDeployRole --policy-arn arn:aws:iam::aws:policy/AmazonVPCFullAccess
@@ -79,12 +105,13 @@ aws iam attach-role-policy --role-name TerraformDeployRole --policy-arn arn:aws:
 
 # 3. Verify impersonation works via AWS STS
 aws sts assume-role \
-  --role-arn "arn:aws:iam::${ACCOUNT_ID}:role/TerraformDeployRole" \
+  --role-arn "arn:aws:iam::\${ACCOUNT_ID}:role/TerraformDeployRole" \
   --role-session-name "verify-terraform-impersonation" \
   --query "AssumedRoleUser.Arn" --output text
 
 rm -f /tmp/trust-policy.json
 ```
+
 
 ---
 
