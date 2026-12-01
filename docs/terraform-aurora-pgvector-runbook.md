@@ -29,12 +29,12 @@ Run these commands to confirm your active AWS identity, region, public IP, and d
 aws sts get-caller-identity
 
 # 2. Check configured default region (e.g., us-east-1)
-export AWS_REGION=\$(aws configure get region || echo "us-east-1")
-echo "Region: \$AWS_REGION"
+export AWS_REGION=$(aws configure get region || echo "us-east-1")
+echo "Region: $AWS_REGION"
 
 # 3. Get your MacBook's current public IP CIDR for TCP 5432 access
-export MY_IP_CIDR="\$(curl -s https://checkip.amazonaws.com)/32"
-echo "Allowed CIDR: \$MY_IP_CIDR"
+export MY_IP_CIDR="$(curl -s https://checkip.amazonaws.com)/32"
+echo "Allowed CIDR: $MY_IP_CIDR"
 ```
 
 #### What Are We Doing With `MY_IP_CIDR`?
