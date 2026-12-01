@@ -98,9 +98,9 @@ aws s3api get-bucket-versioning --bucket "$TF_STATE_BUCKET"
 
 ### 1.4 Create & Test IAM Role Impersonation (`TerraformDeployRole`)
 Instead of deploying with standing admin keys, create a dedicated IAM role that Terraform assumes via temporary 1-hour AWS STS credentials:
-
+ 
 ```bash
-CALLER_ARN=\$(aws sts get-caller-identity --query Arn --output text)
+CALLER_ARN=$(aws sts get-caller-identity --query Arn --output text)
 
 # 1. Create Trust Policy allowing your personal identity to assume this role
 cat << EOF > /tmp/trust-policy.json
