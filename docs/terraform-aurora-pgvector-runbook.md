@@ -52,6 +52,7 @@ echo "Allowed CIDR: $MY_IP_CIDR"
 
 
 # 4. Verify Default VPC & Subnets exist (Aurora requires >= 2 AZs)
+```bash
 aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[0].VpcId" --output text
 aws ec2 describe-subnets --query "Subnets[*].[SubnetId,AvailabilityZone,DefaultForAz]" --output table
 ```
