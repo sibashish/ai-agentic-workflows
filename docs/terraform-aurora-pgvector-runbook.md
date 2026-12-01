@@ -176,12 +176,12 @@ ai-agentic-workflows/
 *   **Zero Hardcoded Secrets (`manage_master_user_password = true`):** Delegates master password generation and rotation directly to **AWS Secrets Manager**.
 
 ### 2.3 Create the Module & Dev Environment Files
-Run this setup inside `/Users/sibashish/projects/ai-agentic-workflows`:
+Run this setup inside `/Users/sibashish/projects/ai-agentic-workflows` folder:
 
 ```bash
 mkdir -p terraform/modules/aurora-pgvector terraform/environments/dev
 ```
-
+Create the following files
 #### File A: `terraform/modules/aurora-pgvector/versions.tf`
 ```hcl
 terraform {
