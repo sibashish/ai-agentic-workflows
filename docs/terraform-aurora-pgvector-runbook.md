@@ -23,6 +23,7 @@ psql --version
 Run these commands to confirm your active AWS identity, region, public IP, and default VPC/subnets:
 
 ```bash
+# 0. perform the aws login to authenticate first. You can change the region in the prompt
 # 1. Verify active AWS Account ID and IAM User/SSO ARN
 aws sts get-caller-identity
 
