@@ -474,6 +474,8 @@ cd terraform/environments/dev
 terraform fmt -check -recursive ../..
 terraform init -backend-config="bucket=${TF_STATE_BUCKET}"
 terraform validate
+# Prerequisite before the plan. Export your active AWS CLI credentials into standard environment variables for Terraform
+eval "$(aws configure export-credentials --format env)"
 terraform plan \
   -var="assume_role_arn=arn:aws:iam::${ACCOUNT_ID}:role/TerraformDeployRole" \
   -var="my_ip_cidr=${MY_IP_CIDR}"
