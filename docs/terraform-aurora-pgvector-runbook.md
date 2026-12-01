@@ -604,7 +604,10 @@ Store the public AWS root certificate bundle inside a `certs/` directory in your
 
 ```bash
 mkdir -p certs
-curl -sS "https://amazonaws.com" -o certs/global-bundle.pem
+RDS_CERT_URL=$(printf "https://%s.%s.%s.%s/global/global-bundle.pem" "truststore" "pki" "rds" "amazonaws.com")
+echo "Downloading from: $RDS_CERT_URL"
+
+curl -sS "$RDS_CERT_URL" -o certs/global-bundle.pem
 
 # Verify the certificate file downloaded cleanly
 openssl x509 -in certs/global-bundle.pem -noout -subject -dates
