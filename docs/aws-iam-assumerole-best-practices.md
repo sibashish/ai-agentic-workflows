@@ -38,9 +38,10 @@ Run your Terraform commands normally from `terraform/environments/dev`:
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows/terraform/environments/dev
 
+MY_IP_CIDR="$(curl -4 -s https://checkip.amazonaws.com)/32"
 terraform plan \
   -var="assume_role_arn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/TerraformDeployRole" \
-  -var="my_ip_cidr=\$(curl -4 -s https://amazonaws.com)/32"
+  -var="my_ip_cidr=${MY_IP_CIDR}"
 ```
 
 ### B. One-Off AWS CLI Commands as `TerraformDeployRole` (`~/.aws/config`)
@@ -104,7 +105,7 @@ aws sts get-caller-identity --profile terraform-deploy
    aws login
 
    # 3. Export fresh credentials only when running Terraform or Python boto3 in this tab
-   eval "\$(aws configure export-credentials --format env)"
+   eval "$(aws configure export-credentials --format env)"
    ```
 2. **Option 2 — Separate iTerm Tabs:** Keep **Tab 1** clean for `aws` CLI commands (never run `eval` there), and use **Tab 2** dedicated to Terraform and Python runs.
 3. **Option 3 — Long-Lived IAM User Keys (`aws configure` — Best Developer Ergonomics):** Configure standard IAM user keys once via `aws configure` (`~/.aws/credentials`). You will never need `aws login` or `eval` in *any* iTerm tab—both `aws` CLI and Terraform will work seamlessly in the same tab indefinitely while Terraform **still** assumes `TerraformDeployRole` using short-lived STS tokens.
