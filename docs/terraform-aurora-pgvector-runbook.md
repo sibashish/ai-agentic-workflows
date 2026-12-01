@@ -601,6 +601,14 @@ When your Python application (`psycopg` / `pgvector`) connects to AWS Aurora Pos
 
 #### Step 1: Download the Official AWS RDS Global CA Bundle (`global-bundle.pem`)
 Store the public AWS root certificate bundle inside a `certs/` directory in your repository (public CA certificates are safe to commit to Git):
+#### What `global-bundle.pem` Is & How TLS Verification Works
+* **Shared Public Root CA Bundle (Not a Private Key):** `global-bundle.pem` contains AWS's **public Root Certificate Authority (CA) certificates** across all AWS regions. It contains **zero private keys or secrets**, which is why it is safe to commit directly to your Git repository (`certs/global-bundle.pem`).
+* **Your Cluster's Unique Server Certificate:** When Terraform created your Aurora writer instance (`ca_cert_identifier = "rds-ca-rsa2048-g1"`), AWS automatically generated a **unique server certificate** specifically for your exact hostname (`://amazonaws.com`) and signed it using the AWS RDS Root CA.
+* **How `sslmode=verify-full` Protects You:**
+  1. Your Aurora instance presents its unique server certificate during the TLS handshake.
+  2. Your client (`psql` or Python `psycopg`) checks `certs/global-bundle.pem` to verify that the certificate was genuinely signed by Amazon's trusted CA (**prevents spoofing**).
+  3. Your client checks that the certificate's Common Name / SAN matches your exact Aurora endpoint hostname (**prevents Man-in-the-Middle DNS redirection**).
+
 
 ```bash
 mkdir -p certs
