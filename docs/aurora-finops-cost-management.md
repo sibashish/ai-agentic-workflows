@@ -62,14 +62,14 @@ Use this when you are finished testing in AWS and want **$0.00/month** ongoing c
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows/terraform/environments/dev
 
-export ACCOUNT_ID="<account-id>"
+export ACCOUNT_ID="<YOUR_ACCOUNT_ID>"
 export MY_IP_CIDR="\$(curl -4 -s https://amazonaws.com)/32"
 
 terraform destroy -auto-approve \
   -var="assume_role_arn=arn:aws:iam::\${ACCOUNT_ID}:role/TerraformDeployRole" \
   -var="my_ip_cidr=\${MY_IP_CIDR}"
 ```
-*(Note: Keep your S3 remote state bucket `sibashish-tfstate-<account-id>-us-east-1` and `TerraformDeployRole` intact—they cost `<$0.01/month` and let you redeploy instantly later.)*
+*(Note: Keep your S3 remote state bucket `sibashish-tfstate-<YOUR_ACCOUNT_ID>-us-east-1` and `TerraformDeployRole` intact—they cost `<$0.01/month` and let you redeploy instantly later.)*
 
 ### Step 2: Verify Zero Active DB Clusters Remain
 ```bash
