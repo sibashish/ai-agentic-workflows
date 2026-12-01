@@ -500,30 +500,30 @@ terraform apply -auto-approve \
 
 ```bash
 # 1. Confirm terraform.tfstate was written to your S3 bucket
-aws s3 ls "s3://\${TF_STATE_BUCKET}/aurora-pgvector/dev/"
+aws s3 ls "s3://${TF_STATE_BUCKET}/aurora-pgvector/dev/"
 
 # 2. Confirm Aurora cluster and writer instance are 'available'
 aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev \
   --query "DBClusters[0].[DBClusterIdentifier,Status,EngineVersion,Endpoint]" --output table
 
 # 3. Verify FinOps Cost-Allocation Tags were applied to the cluster
-CLUSTER_ARN=\$(aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev \
+CLUSTER_ARN=$(aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev \
   --query "DBClusters[0].DBClusterArn" --output text)
-aws rds list-tags-for-resource --resource-name "\$CLUSTER_ARN" --output table
+aws rds list-tags-for-resource --resource-name "$CLUSTER_ARN" --output table
 ```
 
 ### 3.2 Connect via `psql`, Enable `pgvector` & Test Vector Math
 
 ```bash
 # 1. Fetch auto-generated master password from AWS Secrets Manager into memory
-SECRET_ARN=\$(terraform output -raw master_secret_arn)
-WRITER_HOST=\$(terraform output -raw writer_endpoint)
-export PGPASSWORD=\$(aws secretsmanager get-secret-value \
-  --secret-id "\$SECRET_ARN" --query SecretString --output text | \
+SECRET_ARN=$(terraform output -raw master_secret_arn)
+WRITER_HOST=$(terraform output -raw writer_endpoint)
+export PGPASSWORD=$(aws secretsmanager get-secret-value \
+  --secret-id "$SECRET_ARN" --query SecretString --output text | \
   python3 -c "import sys, json; print(json.load(sys.stdin)['password'])")
 
 # 2. Enable pgvector extension, verify SSL encryption, and run a test cosine distance query
-psql "host=\${WRITER_HOST} port=5432 dbname=consensus_db user=dba_admin sslmode=require" << 'SQL'
+psql "host=${WRITER_HOST} port=5432 dbname=consensus_db user=dba_admin sslmode=require" << 'SQL'
 CREATE EXTENSION IF NOT EXISTS vector;
 SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';
 SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid();
@@ -536,8 +536,8 @@ SQL
 ```bash
 # Destroy dev resources cleanly to stop hourly Aurora billing
 terraform destroy -auto-approve \
-  -var="assume_role_arn=arn:aws:iam::\${ACCOUNT_ID}:role/TerraformDeployRole" \
-  -var="my_ip_cidr=\${MY_IP_CIDR}"
+  -var="assume_role_arn=arn:aws:iam::${ACCOUNT_ID}:role/TerraformDeployRole" \
+  -var="my_ip_cidr=${MY_IP_CIDR}"
 ```
 
 ## Category 4: Day-2 Operations — Updating Parameter Groups & Variables
