@@ -32,8 +32,24 @@ export AWS_REGION=$(aws configure get region || echo "us-east-1")
 echo "Region: $AWS_REGION"
 
 # 3. Get your MacBook's current public IP CIDR for TCP 5432 access
-export MY_IP_CIDR="$(curl -s https://amazonaws.com)/32"
-echo "Allowed CIDR: $MY_IP_CIDR"
+### What Are We Doing With `MY_IP_CIDR`?
+
+```bash
+export MY_IP_CIDR="\$(curl -s https://checkip.amazonaws.com)/32"
+echo "Allowed CIDR: \$MY_IP_CIDR"
+```
+
+* **Purpose (Temporary Dev Access):** Fetches your current public IPv4 address (e.g., `74.125.209.166`) and appends `/32`—a CIDR mask locking all 32 IPv4 bits so **only your single device** can reach Aurora on TCP port `5432` during local development.
+* **Why Not Hardcode It in Git:** Because `allowed_cidr_blocks` is passed dynamically at runtime, your personal IP is never committed to GitHub. In production, Aurora sits in a private subnet (`publicly_accessible = false`) and allows traffic only from your backend container's Security Group ID—no laptop IPs needed.
+
+#### What If I Replace My Laptop (or My Home IP Changes)?
+* **Dev / Testing:** Simply re-run the two commands below on your new laptop—Terraform will update the AWS Security Group rule in place with zero downtime:
+  ```bash
+  export MY_IP_CIDR="\$(curl -s https://checkip.amazonaws.com)/32"
+  terraform apply -var="my_ip_cidr=\${MY_IP_CIDR}"
+  ```
+* **Production / SaaS:** Nothing changes when you switch laptops—external users and your own machine connect via HTTPS (`443`) to a hosted API/UI layer (FastAPI/Streamlit) rather than directly to PostgreSQL port `5432`.
+
 
 # 4. Verify Default VPC & Subnets exist (Aurora requires >= 2 AZs)
 aws ec2 describe-vpcs --filters Name=isDefault,Values=true --query "Vpcs[0].VpcId" --output text
