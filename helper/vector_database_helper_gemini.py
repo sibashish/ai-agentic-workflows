@@ -59,6 +59,7 @@ def get_pg_connection(
             password=aurora_password,
             sslmode="verify-full",
             sslrootcert=os.getenv("AURORA_SSL_ROOT_CERT", "certs/global-bundle.pem"),
+            connect_timeout=int(os.getenv("DB_CONNECT_TIMEOUT", "5")),
         )
     elif os.getenv("DATABASE_URL"):
         conn = psycopg.connect(os.environ["DATABASE_URL"])
@@ -70,6 +71,7 @@ def get_pg_connection(
             user=os.getenv("POSTGRES_USER", "dba_admin"),
             password=os.getenv("POSTGRES_PASSWORD"),
             sslmode=os.getenv("DB_SSLMODE", "prefer"),
+            connect_timeout=int(os.getenv("DB_CONNECT_TIMEOUT", "5")),
         )
 
     if register_vec:
@@ -131,7 +133,7 @@ def store_vector_object(
     db_target: DbTarget | None = None,
 ) -> int:
     """Vectorizes content and stores the record + metadata in PostgreSQL, returning its new ID."""
-    vector = text_to_vector(content, dimensions=dimensions)
+    vector = text_to_vector(f"{title}\n{content}", dimensions=dimensions)
     meta_payload = Jsonb(metadata or {})
 
     with get_pg_connection(db_url, db_target=db_target) as conn:

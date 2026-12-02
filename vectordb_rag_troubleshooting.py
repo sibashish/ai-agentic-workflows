@@ -41,6 +41,36 @@ SAMPLE_RUNBOOKS = [
         "security",
         {"engine": "Multi-Engine", "severity": 2, "jira_ref": "DBRE-171"},
     ),
+    (
+        "PostgreSQL Missing Relation or Table Does Not Exist (ERROR: relation does not exist)",
+        "Check current database connection (SELECT current_database()), active search_path (SHOW search_path), schema ownership, and recent Flyway/Liquibase DDL migration history before triggering PITR restore.",
+        "postgres",
+        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-184"},
+    ),
+    (
+        "PostgreSQL Deadlock Detected During Concurrent Batch Updates",
+        "Inspect deadlock victim details in postgresql.log, enforce consistent primary-key lock ordering across worker threads, and keep transactions short.",
+        "postgres",
+        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-192"},
+    ),
+    (
+        "PostgreSQL Replication Slot Inactive Causing WAL Disk Bloat",
+        "Query pg_replication_slots for active = false with high retained_wal_bytes, drop orphaned logical/physical slots via pg_drop_replication_slot(), and set max_slot_wal_keep_size.",
+        "postgres",
+        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-205"},
+    ),
+    (
+        "PostgreSQL Transaction ID Wraparound Warning (autovacuum_freeze_max_age)",
+        "Identify tables closest to wraparound via age(relfrozenxid), terminate long-running idle transactions blocking xmin horizon, and run VACUUM FREEZE on high-churn tables.",
+        "postgres",
+        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-219"},
+    ),
+    (
+        "Aurora TLS Certificate Verification Failure (sslmode=verify-full)",
+        "Download the latest AWS RDS global CA bundle (global-bundle.pem), verify endpoint hostname matches the certificate SAN (avoid raw IP addresses), and set sslrootcert.",
+        "security",
+        {"engine": "Aurora PostgreSQL/MySQL", "severity": 2, "jira_ref": "DBRE-231"},
+    ),
 ]
 
 SAMPLE_STANDARDS = [
@@ -168,19 +198,13 @@ def run_multi_table_rag() -> None:
         standard_score = matched_standard["score"]
         standard_content = matched_standard["content"]
 
-        print(f"\nMatched Domain Category: {matched_category} ({standard_id}) | Score: {standard_score}")
-        print(f"Confluence Playbook URL: {confluence_url}")
-        print("Top 2 Historical Jira Matches:")
-
         candidate_lines = []
-        for rank, item in enumerate(runbook_hits, start=1):
+        for item in runbook_hits:
+            if float(item["score"]) < 0.75:
+                continue
             item_meta = item["metadata"]
             jira_id = item_meta.get("jira_ref", "N/A")
-            item_title = item["title"]
-            item_score = item["score"]
-            item_content = item["content"]
-            print(f"  #{rank}: ({jira_id}) {item_title} | Score: {item_score}")
-            candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item_title}\nContent: {item_content}")
+            candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item['title']}\nContent: {item['content']}")
 
         candidate_jiras_text = "\n\n".join(candidate_lines)
 
@@ -228,7 +252,7 @@ def run_multi_table_rag() -> None:
             ]
             jira_context = "\n".join(jira_lines)
         else:
-            print("No relevant Jiras found.")
+            print("No relevant Jira IDs found.")
             jira_context = "None (No specific past Jira incident matched this exact symptom)."
 
         print("\nHere is some useful information:\n")
@@ -253,6 +277,78 @@ def run_multi_table_rag() -> None:
 
 
 
+def verify_target_available(db_target: str) -> None:
+    """Checks whether the selected PostgreSQL target (docker or aurora) is reachable before running."""
+    import os
+    import sys
+    import psycopg
+
+    try:
+        with get_pg_connection(register_vec=False, db_target=db_target) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1;")
+    except KeyError as missing_env:
+        print(
+            f"[ERROR] Missing required environment variable {missing_env} for target '{db_target}'.\n"
+            f"        Export AURORA_DB_HOST and AURORA_SECRET_ARN (or check .env) and try again.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    except psycopg.OperationalError:
+        if db_target == "docker":
+            host = os.getenv("DB_HOST", "localhost")
+            port = os.getenv("DB_PORT", "5432")
+            print(
+                f"[ERROR] Expected local Docker PostgreSQL ('postgres-pgvector' at {host}:{port}) is not running or unreachable.\n"
+                f"        Start it with:  docker compose up -d postgres-pgvector\n"
+                f"        Or use Aurora:  python vectordb_rag_troubleshooting.py --db-target aurora",
+                file=sys.stderr,
+            )
+        else:
+            host = os.getenv("AURORA_DB_HOST", "<unset>")
+            print(
+                f"[ERROR] AWS Aurora PostgreSQL ({host}) is not reachable within 5s (cluster may be stopped or IP not whitelisted).\n"
+                f"        Start it with:  aws rds start-db-cluster --db-cluster-identifier fde-pgvector-dev",
+                file=sys.stderr,
+            )
+        sys.exit(1)
+    except Exception as err:
+        if "expired" in str(err).lower() or "credentials" in str(err).lower():
+            print(
+                "[ERROR] AWS STS session credentials are missing or expired.\n"
+                "        Refresh your credentials with:  awsrefresh",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        raise
+
+
 if __name__ == "__main__":
+    import argparse
+    import os
+
+    parser = argparse.ArgumentParser(
+        prog="vectordb_rag_troubleshooting.py",
+        description="Multi-Table Guardrailed RAG Troubleshooting Assistant (PostgreSQL pgvector + Gemini).",
+        epilog=(
+            "Examples:\n"
+            "  python vectordb_rag_troubleshooting.py                     # Use local Docker pgvector (default)\n"
+            "  python vectordb_rag_troubleshooting.py --db-target docker  # Explicitly target local Docker\n"
+            "  python vectordb_rag_troubleshooting.py --db-target aurora  # Target AWS Aurora (verify-full TLS)"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument(
+        "--db-target",
+        choices=["docker", "aurora"],
+        default=os.getenv("DB_TARGET", "docker"),
+        help="PostgreSQL backend to connect to: 'docker' (local container, default) or 'aurora' (AWS RDS Aurora with verify-full TLS).",
+    )
+    args = parser.parse_args()
+    os.environ["DB_TARGET"] = args.db_target
+
+    verify_target_available(args.db_target)
+    print(f"Active PostgreSQL Target: {args.db_target.upper()}")
+
     ensure_tables_ready()
     run_multi_table_rag()
