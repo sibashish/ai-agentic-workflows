@@ -205,13 +205,21 @@ EOF
 
 ### Test Bridge Connectivity Between Containers
 ```bash
-# 1. Start the local pgvector database on dbre_net
-docker compose up -d pgvector
+# 1. Remove the old container instance (does NOT delete the pgvector_data volume)
+docker rm -f consensus_pgvector
 
-# 2. Launch dbre-toolbox on the same bridge network and query pgvector by service name
-docker compose run --rm dbre-toolbox \
-  psql -h pgvector -U dba_admin -d consensus_db -c "SELECT current_database(), inet_server_addr();"
+# 2. Start postgres-pgvector cleanly attached to the dbre_net bridge network
+docker compose up -d postgres-pgvector
+
+# 3. Verify bridge DNS connectivity from dbre-toolbox
+docker compose run --rm -e PGSSLMODE=disable dbre-toolbox \
+  psql -h postgres-pgvector -U dba_admin -d consensus_db -c "SELECT current_database(), inet_server_addr();"
+
 ```
+* **`docker compose run --rm -e PGSSLMODE=disable dbre-toolbox`** launches a temporary `dbre-toolbox` container on the shared `dbre_net` bridge network, disables TLS for local Docker testing, and deletes (`--rm`) the container immediately after execution.
+* **`psql -h postgres-pgvector -U dba_admin -d consensus_db -c "..."`** connects to your PostgreSQL container using its internal Compose DNS service name (`postgres-pgvector`) and prints the active database name and internal container IP address.
+* **Username (`dba_admin`):** Passed explicitly via the `-U dba_admin` flag in your `psql` command (matching `POSTGRES_USER` in `.env`).
+* **Password:** Loaded from `.env` via `env_file: .env`, though `psql` natively reads **`PGPASSWORD`** (not `POSTGRES_PASSWORD`)—so adding `PGPASSWORD: ${POSTGRES_PASSWORD}` under `environment:` in `docker-compose.yml` lets `psql` authenticate automatically without prompting.
 
 ---
 
