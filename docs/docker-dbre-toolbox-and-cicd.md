@@ -20,6 +20,11 @@ This guide packages a production-grade **Database Reliability Engineering (DBRE)
 ## 2. Step-by-Step: Create the `dbre-toolbox` Image Files
 
 ### Step 2.1: Create the Secrets Manager + Aurora TLS Connectivity Verification Script
+First create the necessary directories 
+```bash
+cd ~/projects/ai-agentic-workflows
+mkdir -p docker/dbre-toolbox k8s
+```
 Save this as `docker/dbre-toolbox/db_connect_check.py`:
 
 ```python
