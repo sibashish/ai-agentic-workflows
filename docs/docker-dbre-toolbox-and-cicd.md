@@ -538,3 +538,7 @@ You can check the docker from command line as well
 ```bash
 docker buildx imagetools inspect sibashishpujari/dbre-toolbox:latest
 ```
+## 6. What Happens Automatically Going Forward
+
+* **Every Time You Edit Container Files on `main`:** Any push to `main` touching `docker/dbre-toolbox/**`, `certs/global-bundle.pem`, or `.github/workflows/build-dbre-toolbox.yml` triggers GitHub Actions to run your smoke tests and push a new `:latest` tag plus a new immutable `:sha-<commit>` tag (`linux/amd64` + `linux/arm64`) to Docker Hub (`sibashishpujari/dbre-toolbox`).
+* **Every Monday at 06:00 UTC (`cron: "0 6 * * 1"`):** GitHub Actions runs a fresh `no-cache` build automatically to pull the latest Debian Bookworm OS and AWS CLI security patches—keeping `:latest` and `:sha-<commit>` up to date with zero manual effort.
