@@ -138,6 +138,10 @@ docker build -f docker/dbre-toolbox/Dockerfile -t sibashish/dbre-toolbox:v1.0.0 
 docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
   "whoami && psql --version && mysql --version && aws --version && python3 /opt/dbre/db_connect_check.py"
 ```
+* **Image Name & Tag:** `sibashish/dbre-toolbox:v1.0.0` (set by the `-t` flag).
+* **Storage Location:** Cached locally inside OrbStack's containerd image store (`/var/lib/docker` inside the OrbStack VM, backed on macOS at `~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/`) until you push it to Docker Hub or AWS ECR via `docker push`.
+* **`docker run --rm sibashish/dbre-toolbox:v1.0.0 ...`** spins up a temporary container from your `sibashish/dbre-toolbox:v1.0.0` image and automatically deletes (`--rm`) the container as soon as the command finishes.
+* **`bash -c "whoami && ..."`** runs a chain of smoke tests inside the container—confirming it executes as the non-root `dbre` user, verifies `psql`, `mysql`, and `aws` CLI binaries are installed, and runs `db_connect_check.py`.
 
 ---
 
