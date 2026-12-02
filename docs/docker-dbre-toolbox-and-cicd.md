@@ -288,13 +288,19 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_E
 Perform the following steps
 ```bash
 export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export AURORA_DB_HOST=$(terraform -chdir=terraform/environments/dev output -raw cluster_endpoint)
-export AURORA_SECRET_ARN=$(terraform -chdir=terraform/environments/dev output -raw master_user_secret_arn)
+export AURORA_DB_HOST=$(aws rds describe-db-clusters \
+  --db-cluster-identifier fde-pgvector-dev \
+  --query "DBClusters[0].Endpoint" \
+  --output text)
+export AURORA_SECRET_ARN=$(aws rds describe-db-clusters \
+  --db-cluster-identifier fde-pgvector-dev \
+  --query "DBClusters[0].MasterUserSecret.SecretArn" \
+  --output text)
 
-# Verify the populated variables in your shell
 echo "Account: ${AWS_ACCOUNT_ID}"
 echo "Host:    ${AURORA_DB_HOST}"
 echo "Secret:  ${AURORA_SECRET_ARN}"
+
 ```
 
 ### Step 4.3: Render & Apply the Manifest Dynamically (`envsubst`)
