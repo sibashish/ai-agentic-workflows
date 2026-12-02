@@ -20,11 +20,6 @@ This guide packages a production-grade **Database Reliability Engineering (DBRE)
 ## 2. Step-by-Step: Create the `dbre-toolbox` Image Files
 
 ### Step 2.1: Create the Secrets Manager + Aurora TLS Connectivity Verification Script
-First create the necessary directories 
-```bash
-cd ~/projects/ai-agentic-workflows
-mkdir -p docker/dbre-toolbox k8s
-```
 Save this as `docker/dbre-toolbox/db_connect_check.py`:
 
 ```python
@@ -59,7 +54,7 @@ def main() -> None:
         sslrootcert="/etc/ssl/certs/rds-global-bundle.pem",
     ) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT version(), current_database(), ssl, version AS tls_version FROM pg_stat_ssl WHERE pid = pg_backend_pid();")
+            cur.execute("SELECT version(), current_database(), ssl_is_used();")
             print("Connected to Aurora:", cur.fetchone())
 
 
@@ -88,7 +83,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # 2. Install AWS CLI v2 (supports both Apple Silicon arm64 and Cloud x86_64)
 RUN ARCH=$(uname -m) && \
-    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${ARCH}.zip" -o /tmp/awscliv2.zip && \
+    curl -fsSL "https://awscli.eks.://amazonaws.com{ARCH}.zip" -o /tmp/awscliv2.zip && \
     unzip -q /tmp/awscliv2.zip -d /tmp && \
     /tmp/aws/install && \
     rm -rf /tmp/aws /tmp/awscliv2.zip
@@ -110,15 +105,8 @@ WORKDIR /opt/dbre
 
 CMD ["python3", "/opt/dbre/db_connect_check.py"]
 ```
-* **`FROM`:** Sets the starting base image (`python:3.12.8-slim-bookworm`) and initializes a new build stage.
-* **`ENV`:** Sets persistent environment variables inside the image (and every container started from it) for non-interactive installs, unbuffered Python logs, and default `verify-full` PostgreSQL TLS.
-* **`RUN`:** Executes shell commands inside a new layer during `docker build` to install OS packages (`psql`, `mysql`, `ca-certificates`) and commits the filesystem changes.
-* **`ARCH=$(uname -m)`** detects the container's CPU architecture at build time (`aarch64` on your Apple Silicon MacBook vs. `x86_64` on standard Intel/AMD cloud servers).
-* We need it so the `Dockerfile` dynamically downloads the matching AWS CLI v2 binary (`awscli-exe-linux-aarch64.zip` or `awscli-exe-linux-x86_64.zip`), making the same `Dockerfile` portable across both Mac laptops and Linux cloud runners.
-* **`"psycopg[binary]"`** installs `psycopg` bundled with pre-compiled C binaries (`libpq` and C speedups) via a ready-to-run wheel.
-* This avoids installing heavy C compilers (`gcc`, `libpq-dev`) inside the slim Docker image, keeping builds fast and image size small.
 
-### Step 2.3: Create `.dockerignore` at Repository Root (~/projects/ai-agentic-workflows)
+### Step 2.3: Create `.dockerignore` at Repository Root
 ```text
 .git
 .venv
@@ -138,34 +126,23 @@ docker build -f docker/dbre-toolbox/Dockerfile -t sibashish/dbre-toolbox:v1.0.0 
 docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
   "whoami && psql --version && mysql --version && aws --version && python3 /opt/dbre/db_connect_check.py"
 ```
-* **Image Name & Tag:** `sibashish/dbre-toolbox:v1.0.0` (set by the `-t` flag).
-* **Storage Location:** Cached locally inside OrbStack's containerd image store (`/var/lib/docker` inside the OrbStack VM, backed on macOS at `~/Library/Group Containers/HUAQ24HBR6.dev.orbstack/`) until you push it to Docker Hub or AWS ECR via `docker push`.
-* **`docker run --rm sibashish/dbre-toolbox:v1.0.0 ...`** spins up a temporary container from your `sibashish/dbre-toolbox:v1.0.0` image and automatically deletes (`--rm`) the container as soon as the command finishes.
-* **`bash -c "whoami && ..."`** runs a chain of smoke tests inside the container—confirming it executes as the non-root `dbre` user, verifies `psql`, `mysql`, and `aws` CLI binaries are installed, and runs `db_connect_check.py`.
 
 ---
 
 ## 3. Bridge Networking With `docker-compose.yml`
-### Why `docker compose`?
 
-* **Background:** `docker build` only packages your `dbre-toolbox` image in isolation — it does not start it alongside your PostgreSQL (`pgvector`) database or connect their networks.
-* **Intent of This Step:** Use `docker compose` to orchestrate **both containers together** (`pgvector` + `dbre-toolbox`) on a shared private `bridge` network (`dbre_net`). This lets `dbre-toolbox` discover and query the database directly by its service hostname (`psql -h pgvector`) with a single command (`docker compose run --rm dbre-toolbox ...`).Docker pulls the pgvector/pgvector:pg17 image directly from Docker Hub (if not already cached locally) and launches a running PostgreSQL container from it
-  
-* **Using an explicit user-defined `bridge` network (`dbre_net`)** allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
-```bash
-cd /Users/sibashish/projects/ai-agentic-workflows
+Using an explicit user-defined `bridge` network (`dbre_net`) allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
 
-cat << 'EOF' > docker-compose.yml
+```yaml
 services:
-  postgres-pgvector:
+  pgvector:
     image: pgvector/pgvector:pg17
     container_name: consensus_pgvector
-    env_file:
-      - .env
+    env_file: .env
     ports:
       - "5432:5432"
     volumes:
-      - pgvector_data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     networks:
       - dbre_net
     healthcheck:
@@ -180,17 +157,15 @@ services:
       dockerfile: docker/dbre-toolbox/Dockerfile
     image: sibashish/dbre-toolbox:v1.0.0
     profiles: ["tools"]
-    env_file:
-      - .env
+    env_file: .env
     environment:
-      DB_HOST: postgres-pgvector
-      PGPASSWORD: ${POSTGRES_PASSWORD}
+      DB_HOST: pgvector
     volumes:
       - ~/.aws:/home/dbre/.aws:ro
     networks:
       - dbre_net
     depends_on:
-      postgres-pgvector:
+      pgvector:
         condition: service_healthy
 
 networks:
@@ -198,50 +173,33 @@ networks:
     driver: bridge
 
 volumes:
-  pgvector_data:
-EOF
-
+  pgdata:
 ```
-
 
 ### Test Bridge Connectivity Between Containers
 ```bash
-# 1. Remove the old container instance (does NOT delete the pgvector_data volume)
-docker rm -f consensus_pgvector
+# 1. Start the local pgvector database on dbre_net
+docker compose up -d pgvector
 
-# 2. Start postgres-pgvector cleanly attached to the dbre_net bridge network
-docker compose up -d postgres-pgvector
-
-# 3. Verify bridge DNS connectivity from dbre-toolbox
-docker compose run --rm -e PGSSLMODE=disable dbre-toolbox \
-  psql -h postgres-pgvector -U dba_admin -d consensus_db -c "SELECT current_database(), inet_server_addr();"
-
+# 2. Launch dbre-toolbox on the same bridge network and query pgvector by service name
+docker compose run --rm dbre-toolbox \
+  psql -h pgvector -U dba_admin -d consensus_db -c "SELECT current_database(), inet_server_addr();"
 ```
-* **`docker compose run --rm -e PGSSLMODE=disable dbre-toolbox`** launches a temporary `dbre-toolbox` container on the shared `dbre_net` bridge network, disables TLS for local Docker testing, and deletes (`--rm`) the container immediately after execution.
-* **`psql -h postgres-pgvector -U dba_admin -d consensus_db -c "..."`** connects to your PostgreSQL container using its internal Compose DNS service name (`postgres-pgvector`) and prints the active database name and internal container IP address.
-* **Username (`dba_admin`):** Passed explicitly via the `-U dba_admin` flag in your `psql` command (matching `POSTGRES_USER` in `.env`).
-* **Password:** Loaded from `.env` via `env_file: .env`, though `psql` natively reads **`PGPASSWORD`** (not `POSTGRES_PASSWORD`)—so adding `PGPASSWORD: ${POSTGRES_PASSWORD}` under `environment:` in `docker-compose.yml` lets `psql` authenticate automatically without prompting.
 
 ---
 
 ## 4. Kubernetes Pod Deployment (`k8s/dbre-ops-pod.yaml`)
 
-In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials. We store `${...}` placeholders in Git and substitute live values dynamically at deploy time using `envsubst`.
+eks.amazon://aws.com: arn:aws:iam::${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
 
-### Step 4.1: Save `k8s/dbre-ops-pod.yaml` With `${...}` Placeholders (Safe for Git)
 ```yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: database-ops
----
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: dbre-ops-sa
   namespace: database-ops
   annotations:
-    eks.amazonaws.com/role-arn: arn:aws:iam::${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
+    eks.amazon://aws.com: arn:aws:iam::${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
 ---
 apiVersion: v1
 kind: Pod
@@ -264,13 +222,13 @@ spec:
         - name: AWS_REGION
           value: "us-east-1"
         - name: AURORA_DB_HOST
-          value: "${AURORA_DB_HOST}"
+          value: "<YOUR_AURORA_WRITER_ENDPOINT>"
         - name: AURORA_DB_NAME
           value: "consensus_db"
         - name: AURORA_DB_USER
           value: "dba_admin"
         - name: AURORA_SECRET_ARN
-          value: "${AURORA_SECRET_ARN}"
+          value: "<YOUR_AURORA_SECRET_ARN>"
       resources:
         requests:
           cpu: "100m"
@@ -279,72 +237,6 @@ spec:
           cpu: "500m"
           memory: "512Mi"
 ```
-
-### Step 4.2: Derive Live Values From AWS STS & Terraform Into Environment Variables
-We may need to run the following before setting the variables
-```bash
-unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION && aws login && eval "$(aws configure export-credentials --format env)"
-```
-Perform the following steps
-```bash
-export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-export AURORA_DB_HOST=$(aws rds describe-db-clusters \
-  --db-cluster-identifier fde-pgvector-dev \
-  --query "DBClusters[0].Endpoint" \
-  --output text)
-export AURORA_SECRET_ARN=$(aws rds describe-db-clusters \
-  --db-cluster-identifier fde-pgvector-dev \
-  --query "DBClusters[0].MasterUserSecret.SecretArn" \
-  --output text)
-
-echo "Account: ${AWS_ACCOUNT_ID}"
-echo "Host:    ${AURORA_DB_HOST}"
-echo "Secret:  ${AURORA_SECRET_ARN}"
-
-```
-
-### Step 4.3: Render, Apply & Verify Locally (OrbStack K8s) vs. AWS EKS (IRSA)
-
-```bash
-# 1. Preview the fully rendered Kubernetes manifest without modifying the file in Git
-envsubst < k8s/dbre-ops-pod.yaml
-
-# 2. Start OrbStack's built-in single-node Kubernetes cluster on your MacBook and configure ~/.kube/config
-orb start k8s
-kubectl config current-context
-kubectl get nodes
-
-# 3. Apply the rendered manifest to your Kubernetes cluster
-envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
-kubectl get pods -n database-ops
-
-# 4. Verify non-root user, CLI binaries, and injected AURORA_* env vars inside the pod
-kubectl exec -n database-ops dbre-ops-toolbox -- bash -c "whoami && psql --version && aws --version && env | grep AURORA_"
-
-# 5A. In Real AWS EKS (IRSA): EKS automatically injects OIDC web-identity tokens for DBREOpsPodRole:
-# kubectl exec -n database-ops -it dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
-
-# 5B. On Local MacBook (No EKS OIDC Webhook): Ensure Aurora is running, then pass active STS session credentials
-aws rds start-db-cluster --db-cluster-identifier fde-pgvector-dev
-aws rds wait db-cluster-available --db-cluster-identifier fde-pgvector-dev
-
-docker run --rm \
-  -e PGCONNECT_TIMEOUT=10 \
-  -e AWS_ACCESS_KEY_ID \
-  -e AWS_SECRET_ACCESS_KEY \
-  -e AWS_SESSION_TOKEN \
-  -e AWS_REGION=us-east-1 \
-  -e AURORA_DB_HOST \
-  -e AURORA_SECRET_ARN \
-  sibashish/dbre-toolbox:v1.0.0
-
-# 6. Clean up temporary local K8s resources and stop Aurora when finished
-kubectl delete namespace database-ops
-orb stop k8s
-aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev
-
-```
-* **It spun up a local single-node Kubernetes cluster on your MacBook via OrbStack, created an isolated database-ops namespace, and deployed a Pod (dbre-ops-toolbox) using the local Docker image you built (sibashish/dbre-toolbox:v1.0.0)—and it reached Aurora over the public internet using your MacBook's whitelisted IP address.
 
 ---
 
@@ -357,11 +249,7 @@ Every push to `main` that modifies `docker/dbre-toolbox/**` or `certs/global-bun
 2. `DOCKERHUB_TOKEN`: Docker Hub Personal Access Token (Read & Write)
 
 ### Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
-```bash
-cd /Users/sibashish/projects/ai-agentic-workflows
-mkdir -p .github/workflows
-
-cat << 'EOF' > .github/workflows/build-dbre-toolbox.yml
+```yaml
 name: Build, Test & Push DBRE Toolbox Image
 
 on:
@@ -430,13 +318,5 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:sha-${{ github.sha }}
-EOF
 
-cat .github/workflows/build-dbre-toolbox.yml
 ```
-
-
-
-
-
-
