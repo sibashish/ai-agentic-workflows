@@ -154,20 +154,18 @@ docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
 * **Using an explicit user-defined `bridge` network (`dbre_net`)** allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows
-vi docker-compose.yml 
-```
-Add the following contents
 
-```yaml
+cat << 'EOF' > docker-compose.yml
 services:
-  pgvector:
+  postgres-pgvector:
     image: pgvector/pgvector:pg17
     container_name: consensus_pgvector
-    env_file: .env
+    env_file:
+      - .env
     ports:
       - "5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgvector_data:/var/lib/postgresql/data
     networks:
       - dbre_net
     healthcheck:
@@ -182,15 +180,16 @@ services:
       dockerfile: docker/dbre-toolbox/Dockerfile
     image: sibashish/dbre-toolbox:v1.0.0
     profiles: ["tools"]
-    env_file: .env
+    env_file:
+      - .env
     environment:
-      DB_HOST: pgvector
+      DB_HOST: postgres-pgvector
     volumes:
       - ~/.aws:/home/dbre/.aws:ro
     networks:
       - dbre_net
     depends_on:
-      pgvector:
+      postgres-pgvector:
         condition: service_healthy
 
 networks:
@@ -198,8 +197,11 @@ networks:
     driver: bridge
 
 volumes:
-  pgdata:
+  pgvector_data:
+EOF
+
 ```
+
 
 ### Test Bridge Connectivity Between Containers
 ```bash
