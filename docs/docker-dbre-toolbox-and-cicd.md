@@ -88,7 +88,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # 2. Install AWS CLI v2 (supports both Apple Silicon arm64 and Cloud x86_64)
 RUN ARCH=$(uname -m) && \
-    curl -fsSL "https://amazonaws.com{ARCH}.zip" -o /tmp/awscliv2.zip && \
+    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${ARCH}.zip" -o /tmp/awscliv2.zip && \
     unzip -q /tmp/awscliv2.zip -d /tmp && \
     /tmp/aws/install && \
     rm -rf /tmp/aws /tmp/awscliv2.zip
