@@ -413,6 +413,21 @@ Manually running `docker build` and `docker push` from a developer laptop only p
 ---
 
 ### Step 5.2: Create the Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
+### `.github/workflows/build-dbre-toolbox.yml` — Intent & Section Breakdown
+
+* **Overall Intent:** Automates building, smoke-testing, and publishing a multi-architecture (`linux/amd64` + `linux/arm64`) `dbre-toolbox` Docker image to Docker Hub so every container release is tested, reproducible, and patched without manual laptop builds.
+
+#### Key Sections & Purpose
+* **`name:`** Sets the display name (**`Build, Test & Push DBRE Toolbox Image`**) shown in the GitHub Actions UI.
+* **`on:` (Triggers):** Defines *when* the workflow runs:
+  * **`push` + `paths`:** Triggers automatically on commits to `main` only when `docker/dbre-toolbox/**`, `certs/global-bundle.pem`, or the workflow file itself changes.
+  * **`schedule` (`0 6 * * 1`):** Runs every Monday at 06:00 UTC to pull fresh Debian Bookworm OS and AWS CLI security patches.
+  * **`workflow_dispatch`:** Enables a manual **Run workflow** button in the GitHub Actions UI.
+* **`jobs.build-test-push` (`runs-on: ubuntu-latest`, `permissions: contents: read`):** Provisions a fresh Ubuntu GitHub-hosted runner with least-privilege read-only access to your repository code.
+* **Multi-Arch Setup (`setup-qemu-action` & `setup-buildx-action`):** Enables QEMU CPU emulation and Docker Buildx so an `x86_64` GitHub runner can cross-compile both `linux/amd64` (cloud EKS/EC2) and `linux/arm64` (Apple Silicon Mac) images.
+* **Shift-Left Smoke Test (`Build local test image` + `Verify non-root user...`):** Builds a single-arch test image (`dbre-toolbox:ci-test`) and runs `docker run --rm` to verify non-root user `dbre`, `psql`, `mysql`, `aws`, `/etc/ssl/certs/rds-global-bundle.pem`, and `db_connect_check.py` **before** publishing anything.
+* **Docker Hub Auth & Multi-Arch Push (`login-action` + `build-push-action`):** Authenticates securely via `${{ secrets.DOCKERHUB_USERNAME }}` and `${{ secrets.DOCKERHUB_TOKEN }}` (using `no-cache` on Monday security rebuilds) and pushes `:latest` and immutable `:sha-<commit>` tags to Docker Hub.
+
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows
 mkdir -p .github/workflows
