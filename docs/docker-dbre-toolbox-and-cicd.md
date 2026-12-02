@@ -59,7 +59,7 @@ def main() -> None:
         sslrootcert="/etc/ssl/certs/rds-global-bundle.pem",
     ) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT version(), current_database(), ssl_is_used();")
+            cur.execute("SELECT version(), current_database(), ssl, version AS tls_version FROM pg_stat_ssl WHERE pid = pg_backend_pid();")
             print("Connected to Aurora:", cur.fetchone())
 
 
