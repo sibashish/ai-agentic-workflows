@@ -240,6 +240,21 @@ docker compose run --rm -e PGSSLMODE=disable dbre-toolbox \
 ---
 
 ## 4. Kubernetes Pod Deployment (`k8s/dbre-ops-pod.yaml`)
+### Kubernetes Pod Deployment (`k8s/dbre-ops-pod.yaml`) — Quick Overview
+
+* **Intent:** Package our `dbre-toolbox` image as a reusable, non-root operational utility pod (`dbre-ops-toolbox`) inside an isolated `database-ops` namespace so DBRE engineers can run live database diagnostics, migrations, and Secrets Manager TLS checks without storing static credentials in YAML manifests or Git.
+* **Where Kubernetes Runs & How It Deploys the Pod:**
+  * **Locally (Testing):** Runs on your MacBook via OrbStack's single-node Kubernetes cluster (`orb start k8s`). `envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -` substitutes `${AWS_ACCOUNT_ID}`, `${AURORA_DB_HOST}`, and `${AURORA_SECRET_ARN}` in memory and instructs Kubernetes to create the `Namespace`, `ServiceAccount`, and `Pod` from `sibashish/dbre-toolbox:v1.0.0`.
+  * **In Production (AWS EKS):** Runs on managed EKS worker nodes (EC2 or Fargate) inside your private VPC subnets using the exact same `kubectl apply` manifest.
+* **How the Pod Connects to AWS Aurora:**
+  * **Authentication (Zero Secrets):** In AWS EKS, the `://amazonaws.com` annotation on `dbre-ops-sa` triggers EKS's OIDC webhook to inject temporary IAM credentials (`DBREOpsPodRole`), letting `db_connect_check.py` fetch the database password from **AWS Secrets Manager** at runtime and connect over `verify-full` TLS (`TLSv1.3`).
+  * **Network Path:** In AWS EKS, traffic stays completely inside your private VPC by adding an inbound rule on Aurora's Security Group (`port 5432`) allowing traffic from the EKS Node/Pod Security Group ID.
+* **What We Need to Deploy the Same Pod in AWS EKS:**
+  1. **Push Image to Registry:** Publish `sibashish/dbre-toolbox` to Docker Hub (via our GitHub Actions workflow) or Amazon ECR so EKS worker nodes can pull it.
+  2. **Create IAM Role (`DBREOpsPodRole`) & OIDC Trust:** Configure an IAM role with `secretsmanager:GetSecretValue` permission trusted by your EKS cluster's OIDC provider (IRSA).
+  3. **Allow VPC Security Group Traffic:** Add an ingress rule on Aurora's Security Group (`TCP 5432`) from your EKS worker node Security Group.
+  4. **Point `kubectl` to EKS & Apply:** Run `aws eks update-kubeconfig --name <cluster-name> --region us-east-1`, export your 3 `envsubst` variables, and run `envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -`.
+
 
 In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials. We store `${...}` placeholders in Git and substitute live values dynamically at deploy time using `envsubst`.
 
