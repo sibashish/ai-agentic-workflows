@@ -281,6 +281,11 @@ spec:
 ```
 
 ### Step 4.2: Derive Live Values From AWS STS & Terraform Into Environment Variables
+We may need to run the following before setting the variables
+```bash
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION && aws login && eval "$(aws configure export-credentials --format env)"
+```
+Perform the following steps
 ```bash
 export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 export AURORA_DB_HOST=$(terraform -chdir=terraform/environments/dev output -raw cluster_endpoint)
