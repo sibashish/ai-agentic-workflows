@@ -6,7 +6,19 @@
 
 ## 1. Architecture Overview
 
-This guide packages a production-grade **Database Reliability Engineering (DBRE) Operations Container (`dbre-toolbox`)** alongside our local `pgvector` database using Docker Compose bridge networking, Kubernetes IRSA zero-secret authentication, and automated GitHub Actions CI/CD image builds.
+This guide extends our existing **PostgreSQL 17 + `pgvector` knowledge-base environment (`pgvector/pgvector:pg17`)**—which hosts our vectorized `dba_runbooks` (historical Jira fixes) and `dba_architecture_standards` (domain playbooks with HNSW cosine and GIN full-text indexes)—by packaging a production-grade **Database Reliability Engineering (DBRE) Operations Container (`sibashish/dbre-toolbox`)** for multi-engine diagnostics, local bridge testing, cloud Kubernetes deployment, and automated multi-architecture CI/CD builds.
+
+### What We Already Have vs. What This Guide Adds
+* **Existing Vector Database Foundation (`pgvector/pgvector:pg17`):** Runs PostgreSQL 17 with the `pgvector` extension pre-installed, backing our Guardrailed RAG collections (`dba_runbooks` and `dba_architecture_standards`) locally via Docker Compose (`postgres-pgvector`) and in AWS via Aurora PostgreSQL.
+* **Custom DBRE Operations Image (`sibashish/dbre-toolbox`):** A hardened, non-root (`dbre`, UID `1000`) Debian Bookworm + Python 3.12 container bundling PostgreSQL clients (`psql`, `pg_dump`), MySQL/MariaDB clients (`mysql`, `mysqldump`), multi-architecture AWS CLI v2 (`arm64` + `amd64`), `boto3`, `psycopg[binary]`, `pymysql`, and the baked-in AWS RDS Global CA truststore (`/etc/ssl/certs/rds-global-bundle.pem`) enforcing `sslmode=verify-full`.
+* **Kubernetes IRSA Zero-Secret Authentication (`://amazonaws.com`):** Annotates a Kubernetes `ServiceAccount` (`dbre-ops-sa`) with an AWS IAM role (`DBREOpsPodRole`) so Amazon EKS automatically injects short-lived OIDC web-identity tokens into the pod—allowing `boto3` and the AWS CLI to fetch database passwords dynamically from **AWS Secrets Manager** at runtime with zero static credentials or hardcoded `.env` secrets.
+
+### End-to-End Implementation Steps
+1. **Build & Smoke-Test `dbre-toolbox`:** Package multi-engine database CLI tools, AWS SDKs, RDS CA certificates, and `db_connect_check.py` into a non-root container image and verify all binaries and TLS checks locally.
+2. **Orchestrate Bridge Networking With Docker Compose:** Connect `dbre-toolbox` and `postgres-pgvector` on an isolated user-defined `bridge` network (`dbre_net`) so operational tools resolve and query the database by service hostname (`-h postgres-pgvector`) without exposing internal traffic.
+3. **Deploy to Kubernetes With Dynamic Manifest Rendering (`envsubst`):** Keep `${AWS_ACCOUNT_ID}`, `${AURORA_DB_HOST}`, and `${AURORA_SECRET_ARN}` placeholders safe in Git (`k8s/dbre-ops-pod.yaml`), substitute live values dynamically at deploy time, and verify Secrets Manager + Aurora `TLSv1.3` (`verify-full`) connectivity.
+4. **Automate Multi-Arch Builds via GitHub Actions CI/CD:** Trigger automated QEMU + Buildx builds (`linux/amd64` and `linux/arm64`), container smoke tests, and Docker Hub pushes (`latest` + `sha-<commit>`) on every `main` branch update and weekly Monday security patch schedule.
+
 
 * **What Is Bundled Inside `sibashish/dbre-toolbox`:**
   * PostgreSQL client tools (`psql`, `pg_dump`) & MySQL/MariaDB client tools (`mysql`, `mysqldump`)
