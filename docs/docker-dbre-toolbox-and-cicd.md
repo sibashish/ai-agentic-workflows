@@ -241,7 +241,7 @@ metadata:
   name: dbre-ops-sa
   namespace: database-ops
   annotations:
-    ://amazonaws.com: arn:aws:iam::${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
+    eks.amazonaws.com/role-arn: arn:aws:iam::${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
 ---
 apiVersion: v1
 kind: Pod
