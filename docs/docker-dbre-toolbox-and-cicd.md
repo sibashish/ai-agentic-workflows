@@ -393,13 +393,22 @@ Manually running `docker build` and `docker push` from a developer laptop only p
 
 ---
 
-### Step 5.1: Configure Docker Hub & GitHub Actions Secrets (One-Time Setup)
+### Step 5.1: Configure Docker Hub & GitHub Repository Secrets (One-Time Setup)
+
 1. **Generate a Docker Hub Personal Access Token:**
-   * Log in to **`https://docker.com`** → click your profile avatar → **Account Settings** → **Personal access tokens** → **Generate new token**.
-   * Name it `github-actions-dbre-toolbox`, grant **Read & Write** permissions, and copy the `dckr_pat_...` token immediately.
-2. **Add Secrets in GitHub (`Settings -> Secrets and variables -> Actions -> New repository secret`):**
-   * **`DOCKERHUB_USERNAME`**: `sibashish`
-   * **`DOCKERHUB_TOKEN`**: *(paste your `dckr_pat_...` token)*
+   * Sign in to **`https://docker.com`** (or **`https://docker.com`**) → click your profile avatar → **Account Settings** → **Personal access tokens** → **Generate new token**.
+   * Name it `github-actions-dbre-toolbox`, select **Read & Write** permissions, and copy the generated `dckr_pat_...` token immediately.
+
+2. **Navigate Inside Your Repository to Add the Two Secrets:**
+   * Open your repository page (**`https://github.com`**) — make sure you are inside the **repository** settings, not your personal profile settings.
+   * Click the **Settings** tab in the top repository navigation bar (next to **Code**, **Issues**, **Pull requests**, **Actions**, **Projects**, **Security**, **Insights**).
+   * In the left sidebar under the **Security** section, click **Secrets and variables** → **Actions**.
+   * Click **New repository secret** and create **Secret 1**:
+     * **Name *:** `DOCKERHUB_USERNAME`
+     * **Secret *:** `sibashishpujari`
+   * Click **New repository secret** again and create **Secret 2**:
+     * **Name *:** `DOCKERHUB_TOKEN`
+     * **Secret *:** *(paste your Docker Hub `dckr_pat_...` Personal Access Token)*
 
 ---
 
