@@ -113,6 +113,8 @@ CMD ["python3", "/opt/dbre/db_connect_check.py"]
 * **`FROM`:** Sets the starting base image (`python:3.12.8-slim-bookworm`) and initializes a new build stage.
 * **`ENV`:** Sets persistent environment variables inside the image (and every container started from it) for non-interactive installs, unbuffered Python logs, and default `verify-full` PostgreSQL TLS.
 * **`RUN`:** Executes shell commands inside a new layer during `docker build` to install OS packages (`psql`, `mysql`, `ca-certificates`) and commits the filesystem changes.
+* **`ARCH=$(uname -m)`** detects the container's CPU architecture at build time (`aarch64` on your Apple Silicon MacBook vs. `x86_64` on standard Intel/AMD cloud servers).
+* We need it so the `Dockerfile` dynamically downloads the matching AWS CLI v2 binary (`awscli-exe-linux-aarch64.zip` or `awscli-exe-linux-x86_64.zip`), making the same `Dockerfile` portable across both Mac laptops and Linux cloud runners.
 * **`"psycopg[binary]"`** installs `psycopg` bundled with pre-compiled C binaries (`libpq` and C speedups) via a ready-to-run wheel.
 * This avoids installing heavy C compilers (`gcc`, `libpq-dev`) inside the slim Docker image, keeping builds fast and image size small.
 
