@@ -148,7 +148,9 @@ docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
 ## 3. Bridge Networking With `docker-compose.yml`
 
 Using an explicit user-defined `bridge` network (`dbre_net`) allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
-
+```bash
+cd /Users/sibashish/projects/ai-agentic-workflows
+```
 ```yaml
 services:
   pgvector:
