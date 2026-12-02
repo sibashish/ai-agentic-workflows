@@ -111,7 +111,7 @@ WORKDIR /opt/dbre
 CMD ["python3", "/opt/dbre/db_connect_check.py"]
 ```
 
-### Step 2.3: Create `.dockerignore` at Repository Root
+### Step 2.3: Create `.dockerignore` at Repository Root (~/projects/ai-agentic-workflows)
 ```text
 .git
 .venv
