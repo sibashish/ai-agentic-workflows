@@ -110,6 +110,8 @@ WORKDIR /opt/dbre
 
 CMD ["python3", "/opt/dbre/db_connect_check.py"]
 ```
+* **`"psycopg[binary]"`** installs `psycopg` bundled with pre-compiled C binaries (`libpq` and C speedups) via a ready-to-run wheel.
+* This avoids installing heavy C compilers (`gcc`, `libpq-dev`) inside the slim Docker image, keeping builds fast and image size small.
 
 ### Step 2.3: Create `.dockerignore` at Repository Root (~/projects/ai-agentic-workflows)
 ```text
