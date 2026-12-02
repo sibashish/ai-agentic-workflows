@@ -320,6 +320,13 @@ envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
 
 # Run automated Secrets Manager + TLS verify-full connectivity check inside the pod
 kubectl exec -n database-ops -it dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
+
+# 1. Verify inside the running Kubernetes pod
+kubectl exec -n database-ops dbre-ops-toolbox -- bash -c "whoami && psql --version && aws --version && env | grep AURORA_"
+
+# 2. Clean up temporary local K8s resources when done
+kubectl delete namespace database-ops
+orb stop k8s
 ```
 
 
