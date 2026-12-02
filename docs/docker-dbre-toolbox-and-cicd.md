@@ -184,6 +184,7 @@ services:
       - .env
     environment:
       DB_HOST: postgres-pgvector
+      PGPASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - ~/.aws:/home/dbre/.aws:ro
     networks:
