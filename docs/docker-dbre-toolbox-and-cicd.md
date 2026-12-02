@@ -344,7 +344,7 @@ orb stop k8s
 aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev
 
 ```
-* **We spun up a local single-node Kubernetes cluster on your MacBook via OrbStack, created an isolated database-ops namespace, and deployed a Pod (dbre-ops-toolbox) using the local Docker image you built (sibashish/dbre-toolbox:v1.0.0)—and it reached Aurora over the public internet using your MacBook's whitelisted IP address.
+* **It spun up a local single-node Kubernetes cluster on your MacBook via OrbStack, created an isolated database-ops namespace, and deployed a Pod (dbre-ops-toolbox) using the local Docker image you built (sibashish/dbre-toolbox:v1.0.0)—and it reached Aurora over the public internet using your MacBook's whitelisted IP address.
 
 ---
 
