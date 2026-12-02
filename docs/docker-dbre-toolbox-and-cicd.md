@@ -533,3 +533,7 @@ cat .github/workflows/build-dbre-toolbox.yml
 3. Click the **Tags** tab and verify:
    * Both **`latest`** and **`sha-<commit-hash>`** tags appear with a recent **Last pushed** timestamp.
    * Under **OS / ARCH** for each tag, both **`linux/amd64`** and **`linux/arm64`** are listed.
+OR you can check the docker from command line as well
+```bash
+docker buildx imagetools inspect sibashishpujari/dbre-toolbox:latest
+```
