@@ -8,6 +8,36 @@ services:
       - "5432:5432"
     volumes:
       - pgvector_data:/var/lib/postgresql/data
+    networks:
+      - dbre_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dba_admin} -d ${POSTGRES_DB:-consensus_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  dbre-toolbox:
+    build:
+      context: .
+      dockerfile: docker/dbre-toolbox/Dockerfile
+    image: sibashish/dbre-toolbox:v1.0.0
+    profiles: ["tools"]
+    env_file:
+      - .env
+    environment:
+      DB_HOST: postgres-pgvector
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ~/.aws:/home/dbre/.aws:ro
+    networks:
+      - dbre_net
+    depends_on:
+      postgres-pgvector:
+        condition: service_healthy
+
+networks:
+  dbre_net:
+    driver: bridge
 
 volumes:
   pgvector_data:
