@@ -259,6 +259,10 @@ docker compose run --rm -e PGSSLMODE=disable dbre-toolbox \
 In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials. We store `${...}` placeholders in Git and substitute live values dynamically at deploy time using `envsubst`.
 
 ### Step 4.1: Save `k8s/dbre-ops-pod.yaml` With `${...}` Placeholders (Safe for Git)
+* **Kubernetes Manifest (`k8s/dbre-ops-pod.yaml`):** A declarative YAML configuration file containing three `---`-separated Kubernetes API resources (`Namespace`, `ServiceAccount`, and `Pod`). Instead of running fragile imperative `kubectl run` commands, it defines our desired operational pod state as version-controlled Infrastructure-as-Code—enforcing non-root execution (`runAsUser: 1000`), CPU/memory limits (`256Mi`–`512Mi`), IRSA IAM annotations, and standardized `AURORA_*` environment variables reproducibly across local OrbStack Kubernetes and AWS EKS.
+* **`kubeconfig` Location (`~/.kube/config`):** Stored at `/Users/sibashish/.kube/config`. When `orb start k8s` runs, OrbStack automatically writes the local `orbstack` cluster API endpoint, TLS certificates, and active context (`current-context: orbstack`) into `~/.kube/config` (just as `aws eks update-kubeconfig --name <cluster>` does for Amazon EKS).
+
+
 ```yaml
 apiVersion: v1
 kind: Namespace
