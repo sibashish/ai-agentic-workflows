@@ -1,0 +1,326 @@
+cd /Users/sibashish/projects/ai-agentic-workflows
+
+cat << 'EOF' > docs/docker-dbre-toolbox-and-cicd.md
+# Containerized DBRE Operations Toolbox, Bridge Networking & CI/CD Pipeline
+
+> **Location:** `docs/docker-dbre-toolbox-and-cicd.md`
+
+---
+
+## 1. Architecture Overview
+
+This guide packages a production-grade **Database Reliability Engineering (DBRE) Operations Container (`dbre-toolbox`)** alongside our local `pgvector` database using Docker Compose bridge networking, Kubernetes IRSA zero-secret authentication, and automated GitHub Actions CI/CD image builds.
+
+* **What Is Bundled Inside `sibashish/dbre-toolbox`:**
+  * PostgreSQL client tools (`psql`, `pg_dump`) & MySQL/MariaDB client tools (`mysql`, `mysqldump`)
+  * Multi-architecture **AWS CLI v2** (`arm64` + `amd64`) + `jq`
+  * Python 3.12 runtime with `boto3`, `psycopg[binary]`, and `pymysql`
+  * Baked-in **AWS RDS Global CA Truststore** (`/etc/ssl/certs/rds-global-bundle.pem`) enforcing `sslmode=verify-full`
+  * Non-root runtime user (`dbre`, UID `1000`)
+
+---
+
+## 2. Step-by-Step: Create the `dbre-toolbox` Image Files
+
+### Step 2.1: Create the Secrets Manager + Aurora TLS Connectivity Verification Script
+Save this as `docker/dbre-toolbox/db_connect_check.py`:
+
+```python
+import json
+import os
+import sys
+import boto3
+import psycopg
+
+
+def main() -> None:
+    secret_arn = os.getenv("AURORA_SECRET_ARN")
+    host = os.getenv("AURORA_DB_HOST")
+    dbname = os.getenv("AURORA_DB_NAME", "consensus_db")
+    user = os.getenv("AURORA_DB_USER", "dba_admin")
+    region = os.getenv("AWS_REGION", "us-east-1")
+
+    if not secret_arn or not host:
+        print("DBRE Toolbox ready. Set AURORA_SECRET_ARN and AURORA_DB_HOST to test live Aurora connectivity.")
+        sys.exit(0)
+
+    sm = boto3.client("secretsmanager", region_name=region)
+    secret = json.loads(sm.get_secret_value(SecretId=secret_arn)["SecretString"])
+
+    with psycopg.connect(
+        host=host,
+        port=int(os.getenv("AURORA_DB_PORT", "5432")),
+        dbname=dbname,
+        user=user,
+        password=secret["password"],
+        sslmode="verify-full",
+        sslrootcert="/etc/ssl/certs/rds-global-bundle.pem",
+    ) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT version(), current_database(), ssl_is_used();")
+            print("Connected to Aurora:", cur.fetchone())
+
+
+if __name__ == "__main__":
+    main()
+```
+
+### Step 2.2: Create the Multi-Step `Dockerfile` (`docker/dbre-toolbox/Dockerfile`)
+```dockerfile
+FROM python:3.12.8-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PGSSLMODE=verify-full \
+    PGSSLROOTCERT=/etc/ssl/certs/rds-global-bundle.pem
+
+# 1. Install PostgreSQL client, MySQL/MariaDB client, curl, unzip, jq, and CA certs
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    unzip \
+    postgresql-client \
+    default-mysql-client \
+    jq \
+    && rm -rf /var/lib/apt/lists/*
+
+# 2. Install AWS CLI v2 (supports both Apple Silicon arm64 and Cloud x86_64)
+RUN ARCH=$(uname -m) && \
+    curl -fsSL "https://amazonaws.com{ARCH}.zip" -o /tmp/awscliv2.zip && \
+    unzip -q /tmp/awscliv2.zip -d /tmp && \
+    /tmp/aws/install && \
+    rm -rf /tmp/aws /tmp/awscliv2.zip
+
+# 3. Install Python AWS & database drivers
+RUN pip install --no-cache-dir \
+    boto3 \
+    "psycopg[binary]" \
+    pymysql
+
+# 4. Copy AWS RDS Global CA bundle and DBRE health-check script
+COPY certs/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+COPY docker/dbre-toolbox/db_connect_check.py /opt/dbre/db_connect_check.py
+
+# 5. Enforce non-root execution for container security
+RUN useradd -m -u 1000 dbre && chown -R dbre:dbre /opt/dbre
+USER dbre
+WORKDIR /opt/dbre
+
+CMD ["python3", "/opt/dbre/db_connect_check.py"]
+```
+
+### Step 2.3: Create `.dockerignore` at Repository Root
+```text
+.git
+.venv
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/.terraform
+*.tfstate*
+*.log
+```
+
+### Step 2.4: Build & Smoke-Test Locally
+```bash
+docker build -f docker/dbre-toolbox/Dockerfile -t sibashish/dbre-toolbox:v1.0.0 .
+
+docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
+  "whoami && psql --version && mysql --version && aws --version && python3 /opt/dbre/db_connect_check.py"
+```
+
+---
+
+## 3. Bridge Networking With `docker-compose.yml`
+
+Using an explicit user-defined `bridge` network (`dbre_net`) allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
+
+```yaml
+services:
+  pgvector:
+    image: pgvector/pgvector:pg17
+    container_name: consensus_pgvector
+    env_file: .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - dbre_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-dba_admin} -d ${POSTGRES_DB:-consensus_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  dbre-toolbox:
+    build:
+      context: .
+      dockerfile: docker/dbre-toolbox/Dockerfile
+    image: sibashish/dbre-toolbox:v1.0.0
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      DB_HOST: pgvector
+    volumes:
+      - ~/.aws:/home/dbre/.aws:ro
+    networks:
+      - dbre_net
+    depends_on:
+      pgvector:
+        condition: service_healthy
+
+networks:
+  dbre_net:
+    driver: bridge
+
+volumes:
+  pgdata:
+```
+
+### Test Bridge Connectivity Between Containers
+```bash
+# 1. Start the local pgvector database on dbre_net
+docker compose up -d pgvector
+
+# 2. Launch dbre-toolbox on the same bridge network and query pgvector by service name
+docker compose run --rm dbre-toolbox \
+  psql -h pgvector -U dba_admin -d consensus_db -c "SELECT current_database(), inet_server_addr();"
+```
+
+---
+
+## 4. Kubernetes Pod Deployment (`k8s/dbre-ops-pod.yaml`)
+
+In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dbre-ops-sa
+  namespace: database-ops
+  annotations:
+    ://amazonaws.com: arn:aws:iam::<YOUR_ACCOUNT_ID>:role/DBREOpsPodRole
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dbre-ops-toolbox
+  namespace: database-ops
+  labels:
+    app: dbre-ops-toolbox
+spec:
+  serviceAccountName: dbre-ops-sa
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    fsGroup: 1000
+  containers:
+    - name: toolbox
+      image: sibashish/dbre-toolbox:v1.0.0
+      command: ["sleep", "infinity"]
+      env:
+        - name: AWS_REGION
+          value: "us-east-1"
+        - name: AURORA_DB_HOST
+          value: "<YOUR_AURORA_WRITER_ENDPOINT>"
+        - name: AURORA_DB_NAME
+          value: "consensus_db"
+        - name: AURORA_DB_USER
+          value: "dba_admin"
+        - name: AURORA_SECRET_ARN
+          value: "<YOUR_AURORA_SECRET_ARN>"
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "256Mi"
+        limits:
+          cpu: "500m"
+          memory: "512Mi"
+```
+
+---
+
+## 5. Automated CI/CD Pipeline (`.github/workflows/build-dbre-toolbox.yml`)
+
+Every push to `main` that modifies `docker/dbre-toolbox/**` or `certs/global-bundle.pem` (plus a weekly Monday cron rebuild for base OS security patches) automatically builds, smoke-tests, and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to Docker Hub.
+
+### Prerequisites in GitHub Repository Settings (`Settings -> Secrets and variables -> Actions`)
+1. `DOCKERHUB_USERNAME`: `sibashish`
+2. `DOCKERHUB_TOKEN`: Docker Hub Personal Access Token (Read & Write)
+
+### Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
+```yaml
+name: Build, Test & Push DBRE Toolbox Image
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "docker/dbre-toolbox/**"
+      - "certs/global-bundle.pem"
+      - ".github/workflows/build-dbre-toolbox.yml"
+  schedule:
+    # Weekly rebuild every Monday at 06:00 UTC to pick up patched base OS packages
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  build-test-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU for multi-architecture builds
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build local test image & run smoke tests
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dbre-toolbox/Dockerfile
+          load: true
+          tags: dbre-toolbox:ci-test
+
+      - name: Verify non-root user, CLI binaries, and Python drivers
+        run: |
+          docker run --rm dbre-toolbox:ci-test bash -c '
+            set -e
+            test "$(whoami)" = "dbre"
+            psql --version
+            mysql --version
+            aws --version
+            test -f /etc/ssl/certs/rds-global-bundle.pem
+            python3 /opt/dbre/db_connect_check.py
+          '
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build & push multi-arch production image (amd64 + arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/dbre-toolbox/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          no-cache: ${{ github.event_name == 'schedule' }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:sha-${{ github.sha }}
+
+```
+EOF
