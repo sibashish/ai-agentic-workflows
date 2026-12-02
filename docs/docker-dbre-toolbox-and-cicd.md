@@ -307,6 +307,13 @@ echo "Secret:  ${AURORA_SECRET_ARN}"
 ```bash
 # Preview the fully rendered Kubernetes manifest without modifying the file in Git
 envsubst < k8s/dbre-ops-pod.yaml
+# Start OrbStack's built-in single-node Kubernetes cluster on your MacBook and configures ~/.kube/config.
+orb start k8s
+# Confirms which Kubernetes cluster kubectl is currently pointing to (should print orbstack).
+kubectl config current-context
+# Lists the cluster's worker/control-plane nodes and verifies the orbstack node status is Ready.
+kubectl get nodes
+
 
 # Apply directly to an EKS / local Kubernetes cluster
 envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
