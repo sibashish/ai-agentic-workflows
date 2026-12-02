@@ -515,5 +515,21 @@ cat .github/workflows/build-dbre-toolbox.yml
    git commit -m "Add multi-arch Docker build, smoke test, and Docker Hub CI/CD workflow"
    git push origin main
    ```
-2. **Verify in GitHub Actions:** Open **`https://github.com`** and confirm **Build, Test & Push DBRE Toolbox Image** passes all steps with a green checkmark. *(You can also trigger a manual run anytime via **Run workflow** (`workflow_dispatch`).)*
-3. **Verify on Docker Hub:** Open **`https://docker.com/r/sibashish/dbre-toolbox/tags`** and confirm both **`latest`** and **`sha-<commit>`** appear with **`linux/amd64`** and **`linux/arm64`** OS/Arch digests.
+### How to Verify Green Checkmarks in GitHub Actions & Published Tags in Docker Hub
+
+#### 1. Check the Build & Smoke Tests in GitHub Actions
+1. Open your repository homepage: **`https://github.com`**.
+2. Click the **Actions** tab in the top repository navigation bar (between **Pull requests** and **Projects**).
+3. In the left sidebar under **All workflows**, click **Build, Test & Push DBRE Toolbox Image**.
+4. Look at the workflow run list in the center pane:
+   * A **green circle with a white checkmark** means the entire build, smoke test, and push succeeded.
+   * Click the workflow run title (e.g., *"Add multi-arch Docker build..."*) → click the **`build-test-push`** job box to expand and inspect every step's logs (`Verify non-root user...`, `Log in to Docker Hub`, `Build & push multi-arch production image`).
+
+---
+
+#### 2. Check the Published Multi-Arch Image Tags in Docker Hub
+1. Sign in to Docker Hub at **`https://docker.com`** (or open **`https://docker.com`**).
+2. Click **Repositories** in the top navigation bar (or left menu) → click **`sibashishpujari/dbre-toolbox`** (direct link: **`https://docker.com/r/sibashishpujari/dbre-toolbox/tags`**).
+3. Click the **Tags** tab and verify:
+   * Both **`latest`** and **`sha-<commit-hash>`** tags appear with a recent **Last pushed** timestamp.
+   * Under **OS / ARCH** for each tag, both **`linux/amd64`** and **`linux/arm64`** are listed.
