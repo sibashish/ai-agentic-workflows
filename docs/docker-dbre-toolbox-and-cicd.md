@@ -357,7 +357,11 @@ Every push to `main` that modifies `docker/dbre-toolbox/**` or `certs/global-bun
 2. `DOCKERHUB_TOKEN`: Docker Hub Personal Access Token (Read & Write)
 
 ### Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
-```yaml
+```bash
+cd /Users/sibashish/projects/ai-agentic-workflows
+mkdir -p .github/workflows
+
+cat << 'EOF' > .github/workflows/build-dbre-toolbox.yml
 name: Build, Test & Push DBRE Toolbox Image
 
 on:
@@ -426,5 +430,13 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/dbre-toolbox:sha-${{ github.sha }}
+EOF
 
+cat .github/workflows/build-dbre-toolbox.yml
 ```
+
+
+
+
+
+
