@@ -151,10 +151,13 @@ docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
 * **Background:** `docker build` only packages your `dbre-toolbox` image in isolation — it does not start it alongside your PostgreSQL (`pgvector`) database or connect their networks.
 * **Intent of This Step:** Use `docker compose` to orchestrate **both containers together** (`pgvector` + `dbre-toolbox`) on a shared private `bridge` network (`dbre_net`). This lets `dbre-toolbox` discover and query the database directly by its service hostname (`psql -h pgvector`) with a single command (`docker compose run --rm dbre-toolbox ...`).Docker pulls the pgvector/pgvector:pg17 image directly from Docker Hub (if not already cached locally) and launches a running PostgreSQL container from it
   
-Using an explicit user-defined `bridge` network (`dbre_net`) allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
+* **Using an explicit user-defined `bridge` network (`dbre_net`)** allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows
+vi docker-compose.yml 
 ```
+Add the following contents
+
 ```yaml
 services:
   pgvector:
