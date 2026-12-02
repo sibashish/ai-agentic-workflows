@@ -303,30 +303,46 @@ echo "Secret:  ${AURORA_SECRET_ARN}"
 
 ```
 
-### Step 4.3: Render & Apply the Manifest Dynamically (`envsubst`)
+### Step 4.3: Render, Apply & Verify Locally (OrbStack K8s) vs. AWS EKS (IRSA)
+
 ```bash
-# Preview the fully rendered Kubernetes manifest without modifying the file in Git
+# 1. Preview the fully rendered Kubernetes manifest without modifying the file in Git
 envsubst < k8s/dbre-ops-pod.yaml
-# Start OrbStack's built-in single-node Kubernetes cluster on your MacBook and configures ~/.kube/config.
+
+# 2. Start OrbStack's built-in single-node Kubernetes cluster on your MacBook and configure ~/.kube/config
 orb start k8s
-# Confirms which Kubernetes cluster kubectl is currently pointing to (should print orbstack).
 kubectl config current-context
-# Lists the cluster's worker/control-plane nodes and verifies the orbstack node status is Ready.
 kubectl get nodes
 
-
-# Apply directly to an EKS / local Kubernetes cluster
+# 3. Apply the rendered manifest to your Kubernetes cluster
 envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
+kubectl get pods -n database-ops
 
-# Run automated Secrets Manager + TLS verify-full connectivity check inside the pod
-kubectl exec -n database-ops -it dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
-
-# 1. Verify inside the running Kubernetes pod
+# 4. Verify non-root user, CLI binaries, and injected AURORA_* env vars inside the pod
 kubectl exec -n database-ops dbre-ops-toolbox -- bash -c "whoami && psql --version && aws --version && env | grep AURORA_"
 
-# 2. Clean up temporary local K8s resources when done
+# 5A. In Real AWS EKS (IRSA): EKS automatically injects OIDC web-identity tokens for DBREOpsPodRole:
+# kubectl exec -n database-ops -it dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
+
+# 5B. On Local MacBook (No EKS OIDC Webhook): Ensure Aurora is running, then pass active STS session credentials
+aws rds start-db-cluster --db-cluster-identifier fde-pgvector-dev
+aws rds wait db-cluster-available --db-cluster-identifier fde-pgvector-dev
+
+docker run --rm \
+  -e PGCONNECT_TIMEOUT=10 \
+  -e AWS_ACCESS_KEY_ID \
+  -e AWS_SECRET_ACCESS_KEY \
+  -e AWS_SESSION_TOKEN \
+  -e AWS_REGION=us-east-1 \
+  -e AURORA_DB_HOST \
+  -e AURORA_SECRET_ARN \
+  sibashish/dbre-toolbox:v1.0.0
+
+# 6. Clean up temporary local K8s resources and stop Aurora when finished
 kubectl delete namespace database-ops
 orb stop k8s
+aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev
+
 ```
 
 
