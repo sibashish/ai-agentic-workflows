@@ -225,16 +225,22 @@ docker compose run --rm -e PGSSLMODE=disable dbre-toolbox \
 
 ## 4. Kubernetes Pod Deployment (`k8s/dbre-ops-pod.yaml`)
 
-In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials:
+In AWS EKS, attach an **IAM Role for Service Accounts (IRSA)** (`DBREOpsPodRole`) with `secretsmanager:GetSecretValue` permission so the pod authenticates to AWS Secrets Manager and Aurora with zero static credentials. We store `${...}` placeholders in Git and substitute live values dynamically at deploy time using `envsubst`.
 
+### Step 4.1: Save `k8s/dbre-ops-pod.yaml` With `${...}` Placeholders (Safe for Git)
 ```yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: database-ops
+---
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: dbre-ops-sa
   namespace: database-ops
   annotations:
-    ://amazonaws.com: arn:aws:iam::<YOUR_ACCOUNT_ID>:role/DBREOpsPodRole
+    ://amazonaws.com: arn:aws:iam::\${AWS_ACCOUNT_ID}:role/DBREOpsPodRole
 ---
 apiVersion: v1
 kind: Pod
@@ -257,13 +263,13 @@ spec:
         - name: AWS_REGION
           value: "us-east-1"
         - name: AURORA_DB_HOST
-          value: "<YOUR_AURORA_WRITER_ENDPOINT>"
+          value: "\${AURORA_DB_HOST}"
         - name: AURORA_DB_NAME
           value: "consensus_db"
         - name: AURORA_DB_USER
           value: "dba_admin"
         - name: AURORA_SECRET_ARN
-          value: "<YOUR_AURORA_SECRET_ARN>"
+          value: "\${AURORA_SECRET_ARN}"
       resources:
         requests:
           cpu: "100m"
@@ -272,6 +278,31 @@ spec:
           cpu: "500m"
           memory: "512Mi"
 ```
+
+### Step 4.2: Derive Live Values From AWS STS & Terraform Into Environment Variables
+```bash
+export AWS_ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
+export AURORA_DB_HOST=\$(terraform -chdir=terraform/environments/dev output -raw cluster_endpoint)
+export AURORA_SECRET_ARN=\$(terraform -chdir=terraform/environments/dev output -raw master_user_secret_arn)
+
+# Verify the populated variables in your shell
+echo "Account: \${AWS_ACCOUNT_ID}"
+echo "Host:    \${AURORA_DB_HOST}"
+echo "Secret:  \${AURORA_SECRET_ARN}"
+```
+
+### Step 4.3: Render & Apply the Manifest Dynamically (`envsubst`)
+```bash
+# Preview the fully rendered Kubernetes manifest without modifying the file in Git
+envsubst < k8s/dbre-ops-pod.yaml
+
+# Apply directly to an EKS / local Kubernetes cluster
+envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
+
+# Run automated Secrets Manager + TLS verify-full connectivity check inside the pod
+kubectl exec -n database-ops -it dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
+```
+
 
 ---
 
