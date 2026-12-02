@@ -384,13 +384,26 @@ aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev
 
 ## 5. Automated CI/CD Pipeline (`.github/workflows/build-dbre-toolbox.yml`)
 
-Every push to `main` that modifies `docker/dbre-toolbox/**` or `certs/global-bundle.pem` (plus a weekly Monday cron rebuild for base OS security patches) automatically builds, smoke-tests, and pushes multi-architecture (`linux/amd64`, `linux/arm64`) images to Docker Hub.
+### Intent & Why This Step Helps
+Manually running `docker build` and `docker push` from a developer laptop only produces a single-architecture image (`arm64` on Apple Silicon) and risks publishing untested or unpatched containers. This GitHub Actions pipeline automates the entire container supply chain:
+* **Path-Filtered Triggers (`paths:`):** Rebuilds automatically on `main` only when `docker/dbre-toolbox/**`, `certs/global-bundle.pem`, or the workflow file itself changes—saving CI minutes on unrelated Python/docs edits.
+* **Weekly Security Rebuild (`schedule: "0 6 * * 1"`):** Rebuilds from scratch (`no-cache: true`) every Monday at 06:00 UTC to pull upstream Debian Bookworm OS and AWS CLI security patches automatically.
+* **Shift-Left Smoke Testing (`dbre-toolbox:ci-test`):** Validates non-root execution (`whoami == dbre`), CLI binaries (`psql`, `mysql`, `aws`), the RDS CA truststore (`/etc/ssl/certs/rds-global-bundle.pem`), and Python drivers **before** pushing anything to Docker Hub.
+* **Multi-Architecture Publishing (`linux/amd64` + `linux/arm64`):** Uses QEMU + Docker Buildx to publish a single manifest supporting both Apple Silicon developer laptops (`arm64`) and cloud EKS/EC2 nodes (`amd64`), tagged with both `:latest` and immutable `:sha-<commit>` traceability.
 
-### Prerequisites in GitHub Repository Settings (`Settings -> Secrets and variables -> Actions`)
-1. `DOCKERHUB_USERNAME`: `sibashish`
-2. `DOCKERHUB_TOKEN`: Docker Hub Personal Access Token (Read & Write)
+---
 
-### Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
+### Step 5.1: Configure Docker Hub & GitHub Actions Secrets (One-Time Setup)
+1. **Generate a Docker Hub Personal Access Token:**
+   * Log in to **`https://docker.com`** → click your profile avatar → **Account Settings** → **Personal access tokens** → **Generate new token**.
+   * Name it `github-actions-dbre-toolbox`, grant **Read & Write** permissions, and copy the `dckr_pat_...` token immediately.
+2. **Add Secrets in GitHub (`Settings -> Secrets and variables -> Actions -> New repository secret`):**
+   * **`DOCKERHUB_USERNAME`**: `sibashish`
+   * **`DOCKERHUB_TOKEN`**: *(paste your `dckr_pat_...` token)*
+
+---
+
+### Step 5.2: Create the Workflow File (`.github/workflows/build-dbre-toolbox.yml`)
 ```bash
 cd /Users/sibashish/projects/ai-agentic-workflows
 mkdir -p .github/workflows
@@ -469,8 +482,14 @@ EOF
 cat .github/workflows/build-dbre-toolbox.yml
 ```
 
+---
 
-
-
-
-
+### Step 5.3: Commit, Push & Verify Live Pipeline Execution
+1. **Commit and push the workflow to `main`:**
+   ```bash
+   git add .github/workflows/build-dbre-toolbox.yml
+   git commit -m "Add multi-arch Docker build, smoke test, and Docker Hub CI/CD workflow"
+   git push origin main
+   ```
+2. **Verify in GitHub Actions:** Open **`https://github.com`** and confirm **Build, Test & Push DBRE Toolbox Image** passes all steps with a green checkmark. *(You can also trigger a manual run anytime via **Run workflow** (`workflow_dispatch`).)*
+3. **Verify on Docker Hub:** Open **`https://docker.com/r/sibashish/dbre-toolbox/tags`** and confirm both **`latest`** and **`sha-<commit>`** appear with **`linux/amd64`** and **`linux/arm64`** OS/Arch digests.
