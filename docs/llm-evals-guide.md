@@ -225,6 +225,7 @@ Judge tips:
 | Retrieval | Precision@k, MRR, nDCG | How high is it ranked? How much noise is retrieved? |
 | Gate / filter | Scope accuracy | Are off-topic queries rejected and real ones accepted? |
 | Gate / filter | Forbidden rate | Do known-wrong documents leak through? |
+| Gate / filter | Precision **and** recall of what it keeps | Is what it keeps correct? Does it keep everything it should? |
 | Generation | Faithfulness / groundedness | Is every claim supported by the retrieved context? |
 | Generation | Answer relevance / correctness | Does it answer the question? Does it match the reference? |
 | Generation | Citation accuracy | Are the cited IDs/URLs real and allowed? |
@@ -265,6 +266,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 - **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain means a run can silently switch to `gemini-3.5-flash-lite`; check `gemini_telemetry.log` before trusting a baseline.
 - **Don't overfit to the golden set.** If you tune the prompt until every case passes, the eval stops measuring generalization. Keep a held-out set you look at rarely.
 - **Grow the dataset from failures.** Every production bug or user complaint becomes a new case. That's how the suite gets better over time.
+- **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added.
 - **Group your cases.** Per-group metrics (in-domain, cross-engine, off-topic) show *where* the system fails, not just that it does.
 - **Cost and time.** This repo's 25 cases make ~50 LLM calls and take about 7 minutes. Keep a small, fast suite for every PR and a large one for nightly or pre-release runs.
 - **Thresholds are decisions.** Set them from the baseline and the business risk. A wrong-engine runbook shown to an on-call DBA is worse than a missing one, so `forbidden_jira_rate` is strict.
@@ -280,19 +282,49 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 | System under test | `retrieve_and_gate()` in `vectordb_rag_troubleshooting.py` |
 | Golden set (25 cases, 5 groups) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
-| Results | `evals/results/latest-<target>.json` |
+| Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude) |
+| LLM under test | `LLM_PROVIDER=gemini` (default) or `claude`, via `helper/llm.py` |
 
 ```bash
-RUN_EVALS=1 pytest -s                            # docker backend
+RUN_EVALS=1 pytest -s                            # docker backend, Gemini gate
 RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s    # another backend
+RUN_EVALS=1 LLM_PROVIDER=claude pytest -s        # Claude gate
 ```
 
 For the full step-by-step procedure, see [section 10](#10-running-the-eval-manually-step-by-step).
 
-**Baseline (2026-12-03, docker):** 4 of 5 thresholds pass. The forbidden wrong-engine rate is 16.67% (max 10%) because a MySQL `ERROR 1146` query was shown the PostgreSQL ticket DBRE-184. Most gate calls in that run fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
+**Metrics and thresholds** (all in `compute_metrics()`; the test fails if any threshold is missed):
+
+| Metric | Threshold | Measures |
+| :--- | :--- | :--- |
+| `scope_accuracy` | ≥ 95% | Off-topic queries rejected, real ones accepted |
+| `retrieval_recall` | info only | Expected ticket is in the top 3 retrieved |
+| `jira_recall` | ≥ 80% | Expected ticket is shown after the gate |
+| `forbidden_jira_rate` | ≤ 10% | A wrong-engine ticket is shown |
+| `no_runbook_clean_rate` | ≥ 66% | Engines with no runbook (MongoDB, Redis, Kubernetes) get no tickets |
+| `standard_precision` | ≥ 80% | Attached playbooks are acceptable |
+| `standard_recall` | ≥ 70% | When an acceptable playbook was retrieved, the gate attached it |
+| `standard_attach_rate` | info only | Share of valid queries that got any playbook |
+
+**Results (2026-12-03, docker backend, 25 cases):**
+
+| Metric | Gemini | Claude Haiku 5.5 (effort `medium`) |
+| :--- | ---: | ---: |
+| scope_accuracy | 96% | 100% |
+| jira_recall | 100% | 100% |
+| forbidden_jira_rate | **16.7% ❌** | 0% |
+| no_runbook_clean_rate | 100% | 100% |
+| standard_precision | 85.7% | 100% |
+| standard_recall | 100% | **50% ❌** |
+| Run time / cost | ~7 min / free tier | ~1 min / $0.0055 |
+
+- Gemini showed the PostgreSQL ticket DBRE-184 for a MySQL `ERROR 1146` query. Most of its gate calls fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
+- Claude blocked every wrong-engine ticket but left out the correct playbook in half the cases where one was retrieved.
+- `standard_recall` was added after both runs and computed from their saved rows (no new LLM calls); each results file records this in `metrics_recomputed`.
 
 **Next steps:**
 - Add an engine metadata filter and re-run to get a before/after number.
+- Try `CLAUDE_EFFORT=low` and `high` to see whether Claude's playbook recall improves (each run costs under a cent).
 - Grow the set to about 50 cases.
 - Add the LLM-as-judge faithfulness check (section 5.6) for the synthesized answer.
 - Run the suite in GitHub Actions.
@@ -312,7 +344,7 @@ pip install -r requirements.txt        # includes pytest
 cp .env.example .env                   # only if .env doesn't exist yet
 ```
 
-In `.env`, `GEMINI_API_KEY` is always required. Then set the variables for the backend you'll test:
+In `.env`, `GEMINI_API_KEY` is always required, because embeddings use Gemini even when Claude runs the gate. For a Claude run, also set `ANTHROPIC_API_KEY` (API credit from platform.claude.com, billed separately from a Claude Pro/Max subscription). Then set the variables for the backend you'll test:
 
 | Backend | Variables |
 | :--- | :--- |
@@ -351,20 +383,23 @@ python vectordb_rag_troubleshooting.py --db-target docker     # or aurora / pine
 ### Step 4: Run the eval
 
 ```bash
-RUN_EVALS=1 pytest -s                                  # docker, all 25 cases (~5–7 min)
+RUN_EVALS=1 pytest -s                                  # docker + Gemini, all 25 cases (~1–7 min, depends on Gemini fallbacks)
 RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s          # Pinecone
 RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s            # Aurora
+RUN_EVALS=1 LLM_PROVIDER=claude pytest -s              # Claude as the gate LLM (~1 min, < $0.01 on Haiku)
+RUN_EVALS=1 LLM_PROVIDER=claude CLAUDE_EFFORT=high pytest -s   # Claude at a different effort level
 RUN_EVALS=1 pytest -s -k forbidden                     # report one test (the fixture still runs every case)
 ```
 
 - `RUN_EVALS=1` is required. Without it, the tests are **skipped** and no API calls are made.
 - `-s` shows the printed report. Without it, pytest hides the metrics table and the MISS lines.
-- Plain `pytest` (no flag) is safe to run any time; it just reports 5 skipped tests.
+- Plain `pytest` (no flag) is safe to run any time; it just reports 6 skipped tests.
+- Variables set on the command line override `.env`, so `LLM_PROVIDER=claude` works even if `.env` says `gemini`.
 
 ### Step 5: Read the output
 
 ```
-=== RelevanceCheck Gate Eval [docker] — 25 cases ===
+=== RelevanceCheck Gate Eval [docker | gemini] — 25 cases ===
   scope_accuracy           96.00%  (min 0.95)
   retrieval_recall         100.00%
   jira_recall              100.00%  (min 0.8)
@@ -372,7 +407,7 @@ RUN_EVALS=1 pytest -s -k forbidden                     # report one test (the fi
   ...
   MISS xeng-1146    valid=True retrieved=[...] shown=['DBRE-184'] expected=[] std=None
 ...
-1 failed, 4 passed
+1 failed, 5 passed
 ```
 
 - **Metrics table:** each value against its threshold.
@@ -381,11 +416,11 @@ RUN_EVALS=1 pytest -s -k forbidden                     # report one test (the fi
 
 ### Step 6: Check which model actually answered
 
-The Gemini wrapper silently falls back to smaller models on errors, which changes the results. Check before trusting a run:
+Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), which changes the results. Claude lines also show `effort=` and `stop=`. Check before trusting a run:
 
 ```bash
 # Which model answered each successful call (count per model)
-grep "gemini_helper | model=.* | latency=" gemini_telemetry.log | grep -o "model=[^ ]*" | sort | uniq -c
+grep -E "(gemini|claude)_helper \| model=.* \| latency=" gemini_telemetry.log | grep -o "model=[^ ]*" | sort | uniq -c
 
 # Which models failed and fell back (ServerError = 5xx, ClientError = e.g. 429 rate limit)
 grep "Falling back" gemini_telemetry.log | grep -oE "model=[^ ]+ failed .*\(([A-Za-z]+)\)" | sed -E 's/ after [0-9]+ms//' | sort | uniq -c
@@ -397,7 +432,7 @@ If most calls fell back to `gemini-3.5-flash-lite`, note that next to the result
 
 ### Step 7: Compare with the baseline
 
-Each run overwrites `evals/results/latest-<target>.json`. The committed version is the baseline, so git shows what changed:
+Each run overwrites its results file: `evals/results/latest-<target>.json` for Gemini, `latest-<target>-claude.json` for Claude. The committed version is the baseline, so git shows what changed:
 
 ```bash
 git diff evals/results/latest-docker.json            # full diff, including per-case rows
@@ -422,9 +457,11 @@ aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev         # if yo
 
 | Symptom | Cause / fix |
 | :--- | :--- |
-| `5 skipped` | `RUN_EVALS=1` not set |
+| `6 skipped` | `RUN_EVALS=1` not set |
 | `ModuleNotFoundError: vectordb_rag_troubleshooting` | Not running from the repo root, or the venv isn't active |
 | `IndexError: list index out of range` | Tables empty; do Step 3 |
+| `AuthenticationError` / `Could not resolve authentication method` (Claude) | `ANTHROPIC_API_KEY` missing or wrong in `.env` |
+| `credit balance is too low` (Claude) | Add API credit in platform.claude.com → Billing |
 | Connection refused on 5432 | Docker container not running; do Step 2 |
 | `ExpiredToken` / Secrets Manager errors (Aurora) | Run `awsrefresh` again |
 | Run is very slow (>15 s per case) | Primary Gemini models are failing and falling back; check Step 6 |
