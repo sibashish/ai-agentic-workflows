@@ -1,24 +1,45 @@
 # Multi-Table Guardrailed RAG Blueprint (`vectordb_rag_troubleshooting.py`)
 
-A reusable engineering reference documenting the architecture, core AI/database concepts, tools, production ingestion pipelines, and Python design patterns used to build the **Multi-Table Guardrailed RAG Troubleshooting Assistant** across local Docker (`pgvector/pgvector:pg17`) and AWS Aurora PostgreSQL (`verify-full` TLS + AWS Secrets Manager).
+A reusable engineering reference for the **Multi-Table Guardrailed RAG Troubleshooting Assistant**. It covers the architecture, core AI/database concepts, tools, a proposed production ingestion design, and the Python patterns used. The assistant runs against three interchangeable vector backends:
+* Local Docker (`pgvector/pgvector:pg17`).
+* AWS Aurora PostgreSQL (`verify-full` TLS + AWS Secrets Manager).
+* Pinecone Serverless.
+
+Measured latency and scores for all three backends are in [`benchmark-results-2026-12-03.md`](benchmark-results-2026-12-03.md).
 
 ---
 
 ## 1. High-Level Execution Flow (8 Steps)
 
-1. **CLI Target Selection & Pre-Flight Reachability Check (`--db-target docker|aurora`):** Parses `--db-target` (defaulting to `docker` or `$DB_TARGET`), verifies TCP/TLS reachability within 5 seconds (`connect_timeout=5`), and surfaces actionable remediation commands if local Docker is stopped, Aurora is paused, or AWS STS credentials are expired.
-2. **Idempotent Database & Index Setup (`ensure_tables_ready`):** Connects to PostgreSQL 17 / AWS Aurora, creates the `pgvector` extension, and initializes two collections (`dba_runbooks` with 10 multi-engine scenarios and `dba_architecture_standards` with 5 domain playbooks) with `VECTOR(768)` columns, **HNSW** cosine indexes, and **GIN** full-text indexes—seeding sample data only if `COUNT(*) = 0`.
-3. **Combined Title + Content Vectorization (`store_vector_object`):** Concatenates `f"{title}\n{content}"` before calling `gemini-embedding-001` (`768` dimensions) so both error signatures in Jira subjects and root-cause details in runbook bodies are captured in the embedding.
-4. **Interactive Incident Capture (`run_multi_table_rag`):** Prompts the engineer in a continuous CLI loop for a database symptom (`exit`/`quit` to stop).
-5. **Dual-Table Hybrid + Dense Retrieval (RAG Step 1 — Retrieve):** Executes two targeted lookups in parallel:
-   * **Hybrid Search (`search_type="hybrid"`, `top_k=3`) on `dba_runbooks`:** Blends sparse full-text keyword ranking (`ts_rank_cd` + `GIN`) with dense cosine similarity (`<=>` + `HNSW`) so exact error codes (e.g., `ORA-00942`, `DBRE-184`, `FATAL: remaining connection slots`) and semantic symptoms both surface reliably.
-   * **Dense Semantic Search (`search_type="dense"`, `top_k=1`) on `dba_architecture_standards`:** Matches broad operational symptoms to the closest internal Confluence playbook.
-6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Passes the symptom and raw candidates to `ask_gemini()` (`temperature=0.0`) **before printing any matches to stdout** to enforce three deterministic rules:
+1. **CLI Target Selection & Pre-Flight Reachability Check (`--db-target docker|aurora|pinecone`):**
+   * Parses `--db-target`, defaulting to `$DB_TARGET`, then `docker`.
+   * Verifies the backend is reachable: Pinecone by listing indexes; PostgreSQL by running `SELECT 1` with `connect_timeout=5`.
+   * Prints a remediation command if local Docker is stopped, Aurora is paused or unreachable, `PINECONE_API_KEY` is missing, or AWS STS credentials have expired.
+2. **Idempotent Store & Index Setup (`ensure_tables_ready`):** Initializes two collections through the backend dispatchers: `dba_runbooks` (10 multi-engine Jira scenarios) and `dba_architecture_standards` (5 domain playbooks).
+   * **PostgreSQL:** creates the `vector` extension, `VECTOR(768)` tables, **HNSW** cosine indexes and **GIN** full-text indexes.
+   * **Pinecone:** creates a 768-dimension cosine Serverless index if missing. Each table name becomes a **namespace**.
+   * Seeding happens only when a collection is empty. The runbooks are seeded after asking the user; the standards are seeded automatically. On Pinecone the code then waits 3 seconds, because writes are eventually consistent.
+3. **Combined Title + Content Vectorization (`store_vector_object` / `store_pinecone_object`):**
+   * Concatenates `f"{title}\n{content}"` before calling `gemini-embedding-001` (768 dimensions), so the embedding captures both error signatures in Jira subjects and root-cause details in runbook bodies.
+   * Pinecone records use `jira_ref` / `standard_id` as their ID and are **upserted**. PostgreSQL rows are **inserted** with a `SERIAL` primary key.
+4. **Interactive Incident Capture (`run_multi_table_rag`):** Prompts the engineer for a database symptom in a continuous CLI loop (`exit`/`quit`/`q` to stop).
+5. **Dual-Collection Retrieval (RAG Step 1 — Retrieve):** Runs two lookups **one after the other** through `search_records()`. Each lookup embeds the symptom separately.
+   * **`dba_runbooks`: hybrid search (`search_type="hybrid"`, `top_k=3`).** On PostgreSQL, the score is `alpha × dense + (1 − alpha) × sparse`, with `alpha=0.5`:
+     * dense = cosine similarity (`1 − (embedding <=> query)`, HNSW).
+     * sparse = keyword ranking (`ts_rank_cd(..., plainto_tsquery('simple', query))`, GIN).
+
+     Pinecone has no sparse index, so the dispatcher runs this lookup as `dense`.
+   * **`dba_architecture_standards`: dense search (`search_type="dense"`, `top_k=1`).** Matches broad operational symptoms to the closest internal Confluence playbook.
+   * **Known limitation:** `plainto_tsquery` requires *every* query token to match. Full error messages almost never match every token, so the sparse score is usually 0 and the hybrid score is exactly half the dense score. In the 2026-12-03 benchmark this happened on all 5 queries. Switching to OR-joined tokens is on the roadmap (see Pattern C).
+6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Passes the symptom and raw candidates to `ask_gemini()` (`temperature=0.0`) **before printing any matches to stdout**, to enforce three rules:
    * Reject off-topic queries (`is_valid_db_issue`).
    * Verify whether the matched domain standard truly applies (`relevant_standard_id`).
    * Filter out false-positive Jira tickets (`relevant_jira_ids`), printing `No relevant Jira IDs found.` when none pass.
-7. **Grounded Context Augmentation & Cited Synthesis (RAG Steps 2 & 3 — Augment & Generate):** Combines the user's symptom with only the gate-approved internal playbook (with its Confluence URL) and verified Jira runbooks, streaming a step-by-step troubleshooting plan via `print_gemini()` (`temperature=0.1`) without fabricating policies or ticket IDs.
-8. **Background Telemetry Logging:** Records HTTP status codes, model latency (`ms`), embedding dimensions, and token usage silently into `gemini_telemetry.log`.
+7. **Grounded Context Augmentation & Cited Synthesis (RAG Steps 2 & 3 — Augment & Generate):** Combines the symptom with only the gate-approved playbook (with its Confluence URL) and the verified Jira runbooks. `print_gemini()` (`temperature=0.1`) then generates a step-by-step troubleshooting plan and prints it once complete. The response is not streamed.
+8. **File Telemetry Logging:** Every Gemini call logs to `gemini_telemetry.log`, not stdout:
+   * Generation calls: model, latency (ms) and input/output token counts.
+   * Embedding calls: model, dimensions and latency.
+   * Failures: the exception type and which model the call fell back to.
 
 ---
 
@@ -26,59 +47,91 @@ A reusable engineering reference documenting the architecture, core AI/database 
 
 | **Component / Concept** | **Implementation Details** | **Why It Matters in Production** |
 |---|---|---|
-| **PostgreSQL 17 / AWS Aurora + `pgvector`** | Supports `--db-target docker` (`localhost:5432`) and `--db-target aurora` (`sslmode=verify-full` with `certs/global-bundle.pem` + AWS Secrets Manager password lookup). | Runs seamlessly from local laptop development to production AWS Aurora with zero code changes and zero ETL. |
-| **Hybrid Search (`HNSW` + `GIN`)** | Combines `HNSW` cosine distance (`<=>`) and `'simple'` Unicode `GIN` full-text search (`ts_rank_cd`) on `dba_runbooks` (`top_k=3`). | Captures exact SQL error codes and object names via keywords while preserving semantic matching on symptoms. |
-| **Combined `title + content` Embeddings** | Embeds `f"{title}\n{content}"` into `VECTOR(768)` via `gemini-embedding-001`. | Ensures error codes and phrases in Jira titles (`ERROR: relation does not exist`) directly boost vector recall. |
-| **Pre-Flight Health & Auth Checks** | Enforces `connect_timeout=5` and catches `OperationalError`, missing env vars, and expired AWS STS credentials cleanly. | Eliminates silent TCP hangs and cryptic stack traces during live incident response. |
-| **Three-Tier Pydantic Guardrail** | Evaluates candidates via `RelevanceCheck` (`BaseModel`) at `temperature=0.0` before displaying or injecting context. | Stops **Unconditional Context Injection** and prevents unrelated top-K tickets from polluting incident guidance. |
+| **Storage-Agnostic Dispatchers** | `init_store`, `get_store_count`, `store_record` and `search_records` route on `vectordb_type`. Every backend returns hits as `{id, title, category, content, metadata, score}`. | RAG orchestration, guardrails and prompts are written once. A new backend only needs a helper module (see [`how_to_add_a_new_vector_database_in_backend.md`](how_to_add_a_new_vector_database_in_backend.md)). |
+| **PostgreSQL 17 / AWS Aurora + `pgvector`** | `--db-target docker` uses `localhost:5432`. `--db-target aurora` uses `sslmode=verify-full` with `certs/global-bundle.pem`, plus a Secrets Manager password lookup cached in-process (`_AURORA_PASSWORD_CACHE`). | The same code runs on a laptop and on AWS Aurora, with no ETL. Each search opens a new connection, so cloud latency is dominated by TLS setup (~4.7s per query vs ~0.5s on Docker in the benchmark). |
+| **Pinecone Serverless** | One 768-dim cosine index (`PINECONE_INDEX_NAME`) with one namespace per table. Supports metadata pre-filtering and optional `hybrid_rerank` via Gemini. | Managed vector store with no database to operate. Dense scores matched Docker pgvector to 4 decimal places in the benchmark. |
+| **Hybrid Search (`HNSW` + `GIN`)** | Blends HNSW cosine similarity (`<=>`) with `'simple'` GIN full-text search (`ts_rank_cd` + `plainto_tsquery`) on PostgreSQL. | Designed to boost exact error codes and object names. Currently limited by `plainto_tsquery`'s every-token-must-match rule (see Step 5). |
+| **Combined `title + content` Embeddings** | Embeds `f"{title}\n{content}"` via `gemini-embedding-001` (768 dims) on every backend. | Error phrases in Jira titles (`ERROR: relation does not exist`) directly boost vector recall. |
+| **Pre-Flight Health & Auth Checks** | `verify_target_available()` covers all three backends. It catches `OperationalError`, missing env vars, a missing `PINECONE_API_KEY` and expired AWS STS credentials. | Prevents silent TCP hangs and cryptic stack traces during live incident response. |
+| **Three-Tier Pydantic Guardrail** | Evaluates candidates via `RelevanceCheck` (`BaseModel`) at `temperature=0.0` before displaying or injecting context. | Vector scores alone can't do this. In the benchmark, an off-topic query scored 0.6767, and a wrong-engine ticket outranked the correct one by 0.0084. |
 
 ---
 
-## 3. How Both Tables Are Populated in Production
+## 3. Populating Both Collections in Production (Proposed Design)
 
-While local/dev mode seeds sample records idempotently when `COUNT(*) = 0`, a production DBRE deployment keeps both vector tables continuously synchronized from authoritative systems of record:
+> **Status:** not implemented in this repo. Today both collections are seeded from `SAMPLE_RUNBOOKS` / `SAMPLE_STANDARDS` when empty. This section describes how a production deployment would keep them in sync with the authoritative systems of record.
 
 ### A. Continuous Jira Ingestion (`dba_runbooks`)
-* **Event-Driven Webhook + Scheduled Delta Sync:** A Jira webhook (triggered when a `DBRE` incident moves to `Resolved` / `Done`) or an hourly AWS Lambda / Kubernetes CronJob queries Jira's REST API (`updated >= -1h`).
-* **Upsert & Re-Embedding Pipeline:** Extracts `issue_key` (`jira_ref`), `summary` (`title`), `description + root_cause_comment` (`content`), and `labels/engine/severity` (`metadata`), concatenates `f"{title}\n{content}"`, generates a fresh 768-dimension embedding via `gemini-embedding-001`, and upserts by `jira_ref` inside PostgreSQL so updated post-mortems replace stale vectors atomically.
+* **Event-Driven Webhook + Scheduled Delta Sync:** Two ways to pick up changes:
+  * A Jira webhook that fires when a `DBRE` incident moves to `Resolved` / `Done`.
+  * An hourly AWS Lambda / Kubernetes CronJob that queries Jira's REST API (`updated >= -1h`).
+* **Upsert & Re-Embedding Pipeline:** For each changed ticket:
+  * Extract fields: `issue_key` → `jira_ref`, `summary` → `title`, `description + root_cause_comment` → `content`, and `labels/engine/severity` → `metadata`.
+  * Generate a fresh 768-dimension embedding of `f"{title}\n{content}"`.
+  * Upsert by `jira_ref`, so updated post-mortems replace stale vectors.
+* **Upserts need different work per backend:**
+  * **Pinecone:** already upserts by ID (`store_pinecone_object`).
+  * **PostgreSQL:** `store_vector_object()` only inserts. It needs a unique index such as `CREATE UNIQUE INDEX ON dba_runbooks ((metadata->>'jira_ref'))` and an `INSERT … ON CONFLICT … DO UPDATE`. Otherwise every re-sync adds a duplicate row.
 
 ### B. Confluence Playbook Sync (`dba_architecture_standards`)
-* **Confluence REST API + Section-Level Chunking:** A scheduled sync job scans designated DBRE Confluence spaces (`Database Connectivity`, `Performance Tuning`, `Network`, `Backup & Recovery`, `Security`) using page `version.number` / `lastUpdated` timestamps.
-* **Markdown Normalization & Metadata Grounding:** Converts Confluence storage XHTML to clean Markdown, splits long runbooks by `##` heading into self-contained chunks, embeds each section, and stores `standard_id`, `owner`, `page_version`, and canonical `confluence_url` in the `JSONB` metadata column for clickable citations.
+* **Confluence REST API + Section-Level Chunking:** A scheduled sync job scans the designated DBRE Confluence spaces (`Database Connectivity`, `Performance Tuning`, `Network`, `Backup & Recovery`, `Security`). It uses each page's `version.number` / `lastUpdated` timestamp to detect changes.
+* **Markdown Normalization & Metadata Grounding:** For each changed page:
+  * Convert the Confluence storage XHTML to clean Markdown.
+  * Split long runbooks by `##` heading into self-contained chunks, and embed each section.
+  * Store `standard_id`, `owner`, `page_version` and the canonical `confluence_url` in metadata (the `JSONB` column on PostgreSQL), so answers can include clickable citations.
 
 ---
 
 ## 4. Reusable Python Blueprints
 
-### Pattern A: Pre-Flight Target Reachability & Credential Check (`--db-target docker|aurora`)
-Validates database connectivity within 5 seconds and catches missing env vars or expired AWS STS tokens before starting the interactive loop.
+### Pattern A: Pre-Flight Target Reachability & Credential Check (`--db-target docker|aurora|pinecone`)
+Validates the selected backend before the interactive loop starts:
+* Pinecone: lists indexes.
+* PostgreSQL: connects with a 5-second timeout and runs `SELECT 1`.
+* Catches missing env vars, an unreachable database and expired AWS STS tokens.
 
 ```python
-def verify_target_available(db_target: str) -> None:
-    """Checks whether the selected PostgreSQL target (docker or aurora) is reachable before running."""
+def verify_target_available(vectordb_type: str) -> None:
+    """Checks whether the selected vector backend (docker, aurora, or pinecone) is reachable before running."""
     import os
     import sys
     import psycopg
 
+    if vectordb_type == "pinecone":
+        try:
+            indexes = list_pinecone_indexes()
+            print(f"Pinecone Serverless reachable (existing project indexes: {indexes}).")
+            return
+        except KeyError:
+            print(
+                "[ERROR] Missing PINECONE_API_KEY environment variable.\n"
+                "        Add PINECONE_API_KEY to your .env file and try again.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        except Exception as pc_err:
+            print(f"[ERROR] Failed to connect to Pinecone Serverless: {pc_err}", file=sys.stderr)
+            sys.exit(1)
+
     try:
-        with get_pg_connection(register_vec=False, db_target=db_target) as conn:
+        with get_pg_connection(register_vec=False, db_target=vectordb_type) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1;")
     except KeyError as missing_env:
         print(
-            f"[ERROR] Missing required environment variable {missing_env} for target '{db_target}'.\n"
+            f"[ERROR] Missing required environment variable {missing_env} for target '{vectordb_type}'.\n"
             f"        Export AURORA_DB_HOST and AURORA_SECRET_ARN (or check .env) and try again.",
             file=sys.stderr,
         )
         sys.exit(1)
     except psycopg.OperationalError:
-        if db_target == "docker":
+        if vectordb_type == "docker":
             host = os.getenv("DB_HOST", "localhost")
             port = os.getenv("DB_PORT", "5432")
             print(
                 f"[ERROR] Expected local Docker PostgreSQL ('postgres-pgvector' at {host}:{port}) is not running or unreachable.\n"
                 f"        Start it with:  docker compose up -d postgres-pgvector\n"
-                f"        Or use Aurora:  python vectordb_rag_troubleshooting.py --db-target aurora",
+                f"        Or use Pinecone: python vectordb_rag_troubleshooting.py --db-target pinecone",
                 file=sys.stderr,
             )
         else:
@@ -100,8 +153,40 @@ def verify_target_available(db_target: str) -> None:
         raise
 ```
 
-### Pattern B: Combined `title + content` Vectorization (`store_vector_object`)
-Embeds both the title and body together so error codes in Jira summaries and troubleshooting steps in content reinforce each other.
+### Pattern B: Storage-Agnostic Dispatchers + Combined `title + content` Vectorization
+The agent never calls a backend helper directly. Each dispatcher routes on `vectordb_type`, and every helper embeds `f"{title}\n{content}"` before storing.
+
+```python
+def store_record(
+    title: str,
+    content: str,
+    category: str,
+    metadata: dict,
+    table_name: str,
+    vectordb_type: str,
+) -> None:
+    if vectordb_type == "pinecone":
+        store_pinecone_object(title, content, category, metadata, table_name=table_name)
+    else:
+        store_vector_object(title, content, category, metadata, table_name=table_name, db_target=vectordb_type)
+
+
+def search_records(
+    query_text: str,
+    search_type: str,
+    top_k: int,
+    table_name: str,
+    vectordb_type: str,
+) -> list[dict]:
+    if vectordb_type == "pinecone":
+        effective_mode = "dense" if search_type in ("dense", "sparse", "hybrid") else search_type
+        return search_pinecone_objects(query_text, search_type=effective_mode, top_k=top_k, table_name=table_name)
+    return search_vector_objects(
+        query_text, search_type=search_type, top_k=top_k, table_name=table_name, db_target=vectordb_type
+    )
+```
+
+The PostgreSQL storage helper (`helper/vector_database_helper_gemini.py`):
 
 ```python
 def store_vector_object(
@@ -114,7 +199,7 @@ def store_vector_object(
     db_url: str | None = None,
     db_target: DbTarget | None = None,
 ) -> int:
-    """Vectorizes title + content and stores the record + metadata in PostgreSQL, returning its new ID."""
+    """Vectorizes content and stores the record + metadata in PostgreSQL, returning its new ID."""
     vector = text_to_vector(f"{title}\n{content}", dimensions=dimensions)
     meta_payload = Jsonb(metadata or {})
 
@@ -132,25 +217,30 @@ def store_vector_object(
             if row is None:
                 raise RuntimeError("Failed to retrieve inserted record ID.")
             new_id = int(row[0])
-    conn.commit()
-return new_id
+        conn.commit()
+
+    logger.info(f"Stored vector object id={new_id} title='{title}' in '{table_name}'.")
+    return new_id
 ```
 
 ### Pattern C: Hybrid Retrieval + Three-Tier Pydantic Gate (Post-Gate-Only Output)
-Runs hybrid (`HNSW` + `GIN`) search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=1`) on `dba_architecture_standards`, displaying only candidates verified by `RelevanceCheck`.
+Runs hybrid search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=1`) on `dba_architecture_standards` through the dispatcher. Only candidates verified by `RelevanceCheck` are displayed.
 
 ```python
-runbook_hits = search_vector_objects(
+runbook_hits = search_records(
     query_text=symptom,
     search_type="hybrid",
     top_k=3,
     table_name=RUNBOOKS_TABLE,
+    vectordb_type=vectordb_type,
 )
-standard_hits = search_vector_objects(
+
+standard_hits = search_records(
     query_text=symptom,
     search_type="dense",
     top_k=1,
     table_name=STANDARDS_TABLE,
+    vectordb_type=vectordb_type,
 )
 
 gate: RelevanceCheck = ask_gemini(
@@ -162,6 +252,7 @@ gate: RelevanceCheck = ask_gemini(
 
 if not gate.is_valid_db_issue:
     print("\nOff-topic query detected: This assistant only handles database and cloud infrastructure troubleshooting.")
+    print("-" * 65)
     continue
 
 allowed_ids = set(gate.relevant_jira_ids)
@@ -174,9 +265,14 @@ else:
     print("No relevant Jira IDs found.")
 ```
 
-### Pattern D: Grounded Context Augmentation & Cited Generation (RAG Steps 2 & 3)
+**Roadmap (from the 2026-12-03 benchmark):**
+* **Embed once, look up in parallel:** embed the symptom once and run both lookups at the same time (e.g. `ThreadPoolExecutor`). This halves embedding calls and overlaps the two lookups.
+* **Pool PostgreSQL connections:** use `psycopg_pool.ConnectionPool` so Aurora doesn't pay for a new verify-full TLS connection on every search.
+* **OR-joined tokens for sparse matching:** replace `plainto_tsquery` with OR-joined tokens, e.g. `to_tsquery('simple', 'lock | wait | timeout | 1205')`, so long error messages still get a non-zero sparse score.
 
-Combines the user's raw query with verified database records and explicit citation constraints.
+### Pattern D: Grounded Context Augmentation & Cited Generation (RAG Steps 2 & 3)
+Combines the user's raw query with the verified records and explicit citation constraints.
+
 ```python
 augmented_prompt = (
     f"Reported Database Symptom:\n{symptom}\n\n"
