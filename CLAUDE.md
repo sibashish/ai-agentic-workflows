@@ -8,7 +8,15 @@ Python toolkit for Gemini-powered agentic workflows and a multi-table "guardrail
 
 ## Commands
 
-There is no test suite, linter config, or build step. The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
+There is no linter config or build step. The only tests are the LLM gate evals in `evals/` (skipped unless `RUN_EVALS=1`; they call Gemini and take several minutes):
+
+```bash
+RUN_EVALS=1 pytest -s                              # RelevanceCheck gate vs evals/triage_golden.json on docker
+RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s      # same against another backend
+RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture still runs every case)
+```
+
+They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json`. The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt

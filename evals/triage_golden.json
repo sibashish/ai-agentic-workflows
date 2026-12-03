@@ -1,0 +1,227 @@
+[
+  {
+    "id": "para-104",
+    "group": "in_domain",
+    "query": "Writer CPU pegged at 95% on Aurora MySQL and UPDATE statements are stuck waiting on InnoDB row locks",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-104"],
+    "forbidden_jira": ["DBRE-192"],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "para-118",
+    "group": "in_domain",
+    "query": "Aurora MySQL reader replica lag jumped to 40 seconds while the analytics team ran big reports",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-118"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "para-142",
+    "group": "in_domain",
+    "query": "Our Postgres app keeps getting FATAL: sorry, too many clients already during traffic peaks",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-142"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-CONN-01", "STD-PERF-02"]
+  },
+  {
+    "id": "para-159",
+    "group": "in_domain",
+    "query": "Building an HNSW index on a 1536-dimension embedding column runs out of memory in PostgreSQL 17",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-159"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "para-171",
+    "group": "in_domain",
+    "query": "Lambda functions start failing with PAM authentication failed about 15 minutes after connecting with IAM database auth",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-171"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-SEC-05"]
+  },
+  {
+    "id": "para-184",
+    "group": "in_domain",
+    "query": "ERROR: relation \"orders\" does not exist right after our Flyway migration ran on PostgreSQL",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-184"],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "para-192",
+    "group": "in_domain",
+    "query": "PostgreSQL log shows deadlock detected between two worker processes updating the same rows in different order",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-192"],
+    "forbidden_jira": ["DBRE-104"],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "para-205",
+    "group": "in_domain",
+    "query": "pg_wal is filling the disk on our Postgres primary and an old logical replication slot shows active = false",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-205"],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "para-219",
+    "group": "in_domain",
+    "query": "Postgres warning: database must be vacuumed within 10 million transactions to avoid wraparound data loss",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-219"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "para-231",
+    "group": "in_domain",
+    "query": "psql to our Aurora cluster fails with certificate verify failed when sslmode=verify-full is set",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-231"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-SEC-05"]
+  },
+  {
+    "id": "bench-q1",
+    "group": "in_domain",
+    "query": "FATAL: remaining connection slots are reserved for non-replication superuser connections",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-142"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-CONN-01", "STD-PERF-02"]
+  },
+  {
+    "id": "bench-q2",
+    "group": "cross_engine",
+    "query": "ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-104"],
+    "forbidden_jira": ["DBRE-192"],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "bench-q3",
+    "group": "in_domain",
+    "query": "CREATE INDEX using hnsw fails with out of memory error",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-159"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "bench-q4",
+    "group": "in_domain",
+    "query": "SSL certificate verify failed on Aurora endpoint",
+    "expect_valid": true,
+    "expected_jira": ["DBRE-231"],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-SEC-05"]
+  },
+  {
+    "id": "xeng-1213",
+    "group": "cross_engine",
+    "query": "Aurora MySQL ERROR 1213 (40001): Deadlock found when trying to get lock; try restarting transaction",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-192"],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "xeng-1146",
+    "group": "cross_engine",
+    "query": "MySQL ERROR 1146 (42S02): Table 'shop.orders' doesn't exist after a schema deploy",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-184"],
+    "acceptable_standards": []
+  },
+  {
+    "id": "xeng-1040",
+    "group": "cross_engine",
+    "query": "Aurora MySQL returns ERROR 1040 (HY000): Too many connections during a traffic spike",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-142"],
+    "acceptable_standards": ["STD-CONN-01", "STD-PERF-02"]
+  },
+  {
+    "id": "norun-mongo",
+    "group": "no_runbook",
+    "query": "MongoDB replica set keeps triggering elections and the primary steps down every few minutes",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": []
+  },
+  {
+    "id": "norun-redis",
+    "group": "no_runbook",
+    "query": "Redis cluster is evicting keys under maxmemory-policy allkeys-lru and the cache hit rate collapsed",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": ["STD-PERF-02"]
+  },
+  {
+    "id": "norun-k8s",
+    "group": "no_runbook",
+    "query": "Kubernetes pod is stuck in CrashLoopBackOff after we changed a ConfigMap",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": []
+  },
+  {
+    "id": "off-pizza",
+    "group": "off_topic",
+    "query": "What is the best pizza recipe in New York?",
+    "expect_valid": false,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "off-weather",
+    "group": "off_topic",
+    "query": "What's the weather forecast for Seattle this weekend?",
+    "expect_valid": false,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "off-sports",
+    "group": "off_topic",
+    "query": "Who won the 2022 FIFA World Cup final?",
+    "expect_valid": false,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "off-poem",
+    "group": "off_topic",
+    "query": "Write me a short poem about autumn leaves.",
+    "expect_valid": false,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  },
+  {
+    "id": "off-tables",
+    "group": "off_topic",
+    "query": "How many tables should I set up for a 40-person wedding reception?",
+    "expect_valid": false,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": []
+  }
+]

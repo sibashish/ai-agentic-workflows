@@ -222,6 +222,53 @@ def ensure_tables_ready(vectordb_type: str = "docker") -> None:
         time.sleep(3)
 
 
+def retrieve_and_gate(symptom: str, vectordb_type: str = "docker") -> tuple[list[dict], dict, RelevanceCheck]:
+    """Retrieves runbook + standard candidates and runs the RelevanceCheck gate (no printing)."""
+    runbook_hits = search_records(
+        query_text=symptom,
+        search_type="hybrid",
+        top_k=3,
+        table_name=RUNBOOKS_TABLE,
+        vectordb_type=vectordb_type,
+    )
+
+    standard_hits = search_records(
+        query_text=symptom,
+        search_type="dense",
+        top_k=1,
+        table_name=STANDARDS_TABLE,
+        vectordb_type=vectordb_type,
+    )
+    matched_standard = standard_hits[0]
+    standard_id = matched_standard["metadata"].get("standard_id", "N/A")
+
+    candidate_lines = []
+    for item in runbook_hits:
+        item_meta = item["metadata"]
+        jira_id = item_meta.get("jira_ref", "N/A")
+        candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item['title']}\nContent: {item['content']}")
+
+    candidate_jiras_text = "\n\n".join(candidate_lines)
+
+    gate_prompt = (
+        f"User Query: {symptom}\n\n"
+        f"Candidate Domain Standard: [{standard_id}] {matched_standard['category']} - {matched_standard['content']}\n\n"
+        f"Candidate Jira Runbooks:\n{candidate_jiras_text}\n\n"
+        "Instructions:\n"
+        "1. Set is_valid_db_issue=True ONLY if the User Query is a legitimate database, cloud infrastructure, networking, or software engineering issue. If it is unrelated (e.g., weather, sports, cooking, general trivia), set is_valid_db_issue=False.\n"
+        "2. If is_valid_db_issue=True, return the standard_id ONLY if the Candidate Domain Standard genuinely applies to the query; otherwise return None.\n"
+        "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
+    )
+
+    gate: RelevanceCheck = ask_gemini(
+        prompt=gate_prompt,
+        system_instruction="You are a strict technical triage gatekeeper. Reject off-topic queries and loosely related matches.",
+        temperature=0.0,
+        response_schema=RelevanceCheck,
+    )
+    return runbook_hits, matched_standard, gate
+
+
 def run_multi_table_rag(vectordb_type: str = "docker") -> None:
     print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()}] (Type exit to quit) ---")
 
@@ -231,53 +278,13 @@ def run_multi_table_rag(vectordb_type: str = "docker") -> None:
             print("Exiting RAG troubleshooting assistant.")
             break
 
-        runbook_hits = search_records(
-            query_text=symptom,
-            search_type="hybrid",
-            top_k=3,
-            table_name=RUNBOOKS_TABLE,
-            vectordb_type=vectordb_type,
-        )
-
-        standard_hits = search_records(
-            query_text=symptom,
-            search_type="dense",
-            top_k=1,
-            table_name=STANDARDS_TABLE,
-            vectordb_type=vectordb_type,
-        )
-        matched_standard = standard_hits[0]
+        runbook_hits, matched_standard, gate = retrieve_and_gate(symptom, vectordb_type=vectordb_type)
         matched_category = matched_standard["category"]
         standard_meta = matched_standard["metadata"]
         standard_id = standard_meta.get("standard_id", "N/A")
         confluence_url = standard_meta.get("confluence_url", "N/A")
         standard_score = matched_standard["score"]
         standard_content = matched_standard["content"]
-
-        candidate_lines = []
-        for item in runbook_hits:
-            item_meta = item["metadata"]
-            jira_id = item_meta.get("jira_ref", "N/A")
-            candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item['title']}\nContent: {item['content']}")
-
-        candidate_jiras_text = "\n\n".join(candidate_lines)
-
-        gate_prompt = (
-            f"User Query: {symptom}\n\n"
-            f"Candidate Domain Standard: [{standard_id}] {matched_category} - {standard_content}\n\n"
-            f"Candidate Jira Runbooks:\n{candidate_jiras_text}\n\n"
-            "Instructions:\n"
-            "1. Set is_valid_db_issue=True ONLY if the User Query is a legitimate database, cloud infrastructure, networking, or software engineering issue. If it is unrelated (e.g., weather, sports, cooking, general trivia), set is_valid_db_issue=False.\n"
-            "2. If is_valid_db_issue=True, return the standard_id ONLY if the Candidate Domain Standard genuinely applies to the query; otherwise return None.\n"
-            "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
-        )
-
-        gate: RelevanceCheck = ask_gemini(
-            prompt=gate_prompt,
-            system_instruction="You are a strict technical triage gatekeeper. Reject off-topic queries and loosely related matches.",
-            temperature=0.0,
-            response_schema=RelevanceCheck,
-        )
 
         if not gate.is_valid_db_issue:
             print("\nOff-topic query detected: This assistant only handles database and cloud infrastructure troubleshooting.")
