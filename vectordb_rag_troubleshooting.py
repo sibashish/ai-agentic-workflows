@@ -258,7 +258,7 @@ def retrieve_and_gate(
         f"Candidate Jira Runbooks:\n{candidate_jiras_text}\n\n"
         "Instructions:\n"
         "1. Set is_valid_db_issue=True ONLY if the User Query is a legitimate database, cloud infrastructure, networking, or software engineering issue. If it is unrelated (e.g., weather, sports, cooking, general trivia), set is_valid_db_issue=False.\n"
-        "2. If is_valid_db_issue=True, return the standard_id ONLY if the Candidate Domain Standard genuinely applies to the query; otherwise return None.\n"
+        "2. If is_valid_db_issue=True, return the standard_id if the symptom falls within the scope the Candidate Domain Standard explicitly lists (for example lock waits, replica lag, certificate/TLS or authentication failures), even if the standard is not specific to this exact error. Return None if the standard covers a different category of problem.\n"
         "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
     )
 

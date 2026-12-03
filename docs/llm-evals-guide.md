@@ -107,7 +107,8 @@ A case looks like:
   "expect_valid": true,
   "expected_jira": ["DBRE-104"],
   "forbidden_jira": ["DBRE-192"],
-  "acceptable_standards": ["STD-PERF-02"]
+  "acceptable_standards": ["STD-PERF-02"],
+  "required_standards": ["STD-PERF-02"]
 }
 ```
 
@@ -266,7 +267,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 - **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain means a run can silently switch to `gemini-3.5-flash-lite`; check `gemini_telemetry.log` before trusting a baseline.
 - **Don't overfit to the golden set.** If you tune the prompt until every case passes, the eval stops measuring generalization. Keep a held-out set you look at rarely.
 - **Grow the dataset from failures.** Every production bug or user complaint becomes a new case. That's how the suite gets better over time.
-- **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added.
+- **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added. Effort level didn't change that (50–58% at `low`/`medium`/`high`); a clearer gate prompt and corrected labels did.
 - **Group your cases.** Per-group metrics (in-domain, cross-engine, off-topic) show *where* the system fails, not just that it does.
 - **Cost and time.** This repo's 25 cases make ~50 LLM calls and take about 7 minutes. Keep a small, fast suite for every PR and a large one for nightly or pre-release runs.
 - **Thresholds are decisions.** Set them from the baseline and the business risk. A wrong-engine runbook shown to an on-call DBA is worse than a missing one, so `forbidden_jira_rate` is strict.
@@ -303,28 +304,32 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 | `forbidden_jira_rate` | ≤ 10% | A wrong-engine ticket is shown |
 | `no_runbook_clean_rate` | ≥ 66% | Engines with no runbook (MongoDB, Redis, Kubernetes) get no tickets |
 | `standard_precision` | ≥ 80% | Attached playbooks are acceptable |
-| `standard_recall` | ≥ 70% | When an acceptable playbook was retrieved, the gate attached it |
+| `standard_recall` | ≥ 70% | When a required playbook was retrieved, the gate attached it |
 | `standard_attach_rate` | info only | Share of valid queries that got any playbook |
 
-**Results (2026-12-03, docker backend, 25 cases):**
+**Results (2026-12-03, docker backend, 25 cases), before and after one gate-prompt change:**
 
-| Metric | Gemini | Claude Haiku 5.5 (effort `medium`) |
-| :--- | ---: | ---: |
-| scope_accuracy | 96% | 100% |
-| jira_recall | 100% | 100% |
-| forbidden_jira_rate | **16.7% ❌** | 0% |
-| no_runbook_clean_rate | 100% | 100% |
-| standard_precision | 85.7% | 100% |
-| standard_recall | 100% | **50% ❌** |
-| Run time / cost | ~7 min / free tier | ~1 min / $0.0055 |
+| Metric | Threshold | Gemini before | Gemini after | Claude Haiku 5.5 before | Claude Haiku 5.5 after |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Scope accuracy | ≥ 95% | 96% | 96% | 100% | 100% |
+| Jira recall | ≥ 80% | 100% | 100% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | **16.7% ❌** | 0% * | 0% | 0% |
+| Standard precision | ≥ 80% | **78.6% ❌** | 91.7% | 100% | 100% |
+| Standard recall | ≥ 70% | 100% | 100% | 75% | **100%** |
+| Tests passed | | 4 / 6 | **6 / 6** | 6 / 6 | **6 / 6** |
+| Time / cost for 25 cases | | ~7 min / free tier | ~3 min / free tier | ~1 min / $0.006 | ~1 min / < $0.01 |
 
-- Gemini showed the PostgreSQL ticket DBRE-184 for a MySQL `ERROR 1146` query. Most of its gate calls fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
-- Claude blocked every wrong-engine ticket but left out the correct playbook in half the cases where one was retrieved.
-- `standard_recall` was added after both runs and computed from their saved rows (no new LLM calls); each results file records this in `metrics_recomputed`.
+"Before" is the original gate prompt; "after" tells the gate to attach a playbook whenever the symptom is within the scope the playbook lists. Both columns are scored with the same labels. Claude results are at effort `medium`; at `low` its recall went from 88% to 100%, with all thresholds passing in both runs.
+
+- **The prompt change fixed Claude's playbook recall** (75% → 100%) without any loss of precision.
+- **\* Gemini's wrong-engine fix is probably luck, not the prompt.** The change didn't touch the Jira rule, and in both Gemini runs every gate call was answered by the fallback model `gemini-3.5-flash-lite`, because the primary models returned errors. A single case (MySQL `ERROR 1146` shown the PostgreSQL ticket DBRE-184) flips this metric between 0% and 16.7%. Repeat runs are needed before claiming a fix; the engine metadata filter on the roadmap is the structural fix.
+- **Gemini still over-attaches playbooks**, e.g. the performance playbook for a "too many clients" error.
+
+The labels distinguish `required_standards` (the playbook's own text names the symptom's category, so the gate must attach it; this drives standard recall) from `acceptable_standards` (also harmless to attach; this drives standard precision). An earlier version had only one list, which made recall count loosely related playbooks as mandatory.
 
 **Next steps:**
 - Add an engine metadata filter and re-run to get a before/after number.
-- Try `CLAUDE_EFFORT=low` and `high` to see whether Claude's playbook recall improves (each run costs under a cent).
+- Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
 - Grow the set to about 50 cases.
 - Add the LLM-as-judge faithfulness check (section 5.6) for the synthesized answer.
 - Run the suite in GitHub Actions.

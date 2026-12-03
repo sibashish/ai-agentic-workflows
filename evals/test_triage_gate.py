@@ -52,8 +52,8 @@ def compute_metrics(rows: list[dict]) -> dict:
     forbidden_rows = [r for r in rows if r["forbidden_jira"] and r["group"] != "no_runbook"]
     no_runbook_rows = [r for r in rows if r["group"] == "no_runbook"]
     standard_rows = [r for r in valid_rows if r["attached_standard"]]
-    # Cases where retrieval found an acceptable playbook, so the gate should have attached it
-    attachable_rows = [r for r in valid_rows if r["retrieved_standard"] in r["acceptable_standards"]]
+    # Cases where retrieval found a playbook whose stated scope covers the symptom, so the gate must attach it
+    required_rows = [r for r in valid_rows if r["retrieved_standard"] in r["required_standards"]]
 
     metrics = {
         "scope_accuracy": _rate(sum(r["expect_valid"] == r["got_valid"] for r in rows), len(rows)),
@@ -71,7 +71,7 @@ def compute_metrics(rows: list[dict]) -> dict:
             sum(r["attached_standard"] in r["acceptable_standards"] for r in standard_rows), len(standard_rows)
         ),
         "standard_recall": _rate(
-            sum(r["attached_standard"] == r["retrieved_standard"] for r in attachable_rows), len(attachable_rows)
+            sum(r["attached_standard"] == r["retrieved_standard"] for r in required_rows), len(required_rows)
         ),
         "standard_attach_rate": _rate(len(standard_rows), len(valid_rows)),
     }
@@ -102,6 +102,7 @@ def eval_run() -> dict:
                 "retrieved_standard": standard_id,
                 "attached_standard": attached_standard,
                 "acceptable_standards": case["acceptable_standards"],
+                "required_standards": case["required_standards"],
             }
         )
 
@@ -130,7 +131,7 @@ def eval_run() -> dict:
         or not set(r["expected_jira"]) <= set(r["shown_jira"])
         or set(r["forbidden_jira"]) & set(r["shown_jira"])
         or (r["attached_standard"] and r["attached_standard"] not in r["acceptable_standards"])
-        or (r["got_valid"] and r["retrieved_standard"] in r["acceptable_standards"] and not r["attached_standard"])
+        or (r["got_valid"] and r["retrieved_standard"] in r["required_standards"] and not r["attached_standard"])
     ]
     for r in misses:
         print(
