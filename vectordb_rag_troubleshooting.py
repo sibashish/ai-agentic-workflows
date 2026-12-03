@@ -1,5 +1,12 @@
 from pydantic import BaseModel
 from helper.gemini_helper import ask_gemini, print_gemini
+from helper.pinecone_vectordb_helper import (
+    get_pinecone_namespace_count,
+    init_pinecone_store,
+    list_pinecone_indexes,
+    search_pinecone_objects,
+    store_pinecone_object,
+)
 from helper.vector_database_helper_gemini import (
     get_pg_connection,
     init_vector_table,
@@ -133,8 +140,17 @@ class RelevanceCheck(BaseModel):
     relevant_jira_ids: list[str]
 
 
-def get_table_row_count(table_name: str) -> int:
-    with get_pg_connection(register_vec=False) as conn:
+def init_store(table_name: str, vectordb_type: str, dimensions: int = 768) -> None:
+    if vectordb_type == "pinecone":
+        init_pinecone_store(table_name=table_name, dimensions=dimensions)
+    else:
+        init_vector_table(table_name=table_name, dimensions=dimensions, db_target=vectordb_type)
+
+
+def get_store_count(table_name: str, vectordb_type: str) -> int:
+    if vectordb_type == "pinecone":
+        return get_pinecone_namespace_count(table_name=table_name)
+    with get_pg_connection(register_vec=False, db_target=vectordb_type) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT to_regclass(%s);", (table_name,))
             reg = cur.fetchone()
@@ -145,31 +161,69 @@ def get_table_row_count(table_name: str) -> int:
             return int(row[0]) if row else 0
 
 
-def ensure_tables_ready() -> None:
-    init_vector_table(table_name=RUNBOOKS_TABLE, dimensions=768)
-    runbook_count = get_table_row_count(RUNBOOKS_TABLE)
-    print(f"Table {RUNBOOKS_TABLE} currently has {runbook_count} record(s).")
+def store_record(
+    title: str,
+    content: str,
+    category: str,
+    metadata: dict,
+    table_name: str,
+    vectordb_type: str,
+) -> None:
+    if vectordb_type == "pinecone":
+        store_pinecone_object(title, content, category, metadata, table_name=table_name)
+    else:
+        store_vector_object(title, content, category, metadata, table_name=table_name, db_target=vectordb_type)
+
+
+def search_records(
+    query_text: str,
+    search_type: str,
+    top_k: int,
+    table_name: str,
+    vectordb_type: str,
+) -> list[dict]:
+    if vectordb_type == "pinecone":
+        effective_mode = "dense" if search_type in ("dense", "sparse", "hybrid") else search_type
+        return search_pinecone_objects(query_text, search_type=effective_mode, top_k=top_k, table_name=table_name)
+    return search_vector_objects(
+        query_text, search_type=search_type, top_k=top_k, table_name=table_name, db_target=vectordb_type
+    )
+
+
+def ensure_tables_ready(vectordb_type: str = "docker") -> None:
+    import time
+
+    seeded_pinecone = False
+    init_store(table_name=RUNBOOKS_TABLE, vectordb_type=vectordb_type, dimensions=768)
+    runbook_count = get_store_count(RUNBOOKS_TABLE, vectordb_type=vectordb_type)
+    print(f"Collection {RUNBOOKS_TABLE} currently has {runbook_count} record(s).")
 
     if runbook_count == 0:
         choice = input(f"Populate {RUNBOOKS_TABLE} with sample Jira runbooks? (yes/no): ").strip().lower()
         if choice in ("y", "yes"):
             for title, content, category, meta in SAMPLE_RUNBOOKS:
-                store_vector_object(title, content, category, meta, table_name=RUNBOOKS_TABLE)
+                store_record(title, content, category, meta, table_name=RUNBOOKS_TABLE, vectordb_type=vectordb_type)
             print(f"  Populated {RUNBOOKS_TABLE} with {len(SAMPLE_RUNBOOKS)} runbooks.")
+            seeded_pinecone = vectordb_type == "pinecone"
 
-    init_vector_table(table_name=STANDARDS_TABLE, dimensions=768)
-    standards_count = get_table_row_count(STANDARDS_TABLE)
+    init_store(table_name=STANDARDS_TABLE, vectordb_type=vectordb_type, dimensions=768)
+    standards_count = get_store_count(STANDARDS_TABLE, vectordb_type=vectordb_type)
     if standards_count == 0:
         print(f"Initializing and populating {STANDARDS_TABLE} with domain troubleshooting standards...")
         for title, content, category, meta in SAMPLE_STANDARDS:
-            store_vector_object(title, content, category, meta, table_name=STANDARDS_TABLE)
+            store_record(title, content, category, meta, table_name=STANDARDS_TABLE, vectordb_type=vectordb_type)
         print(f"  Populated {STANDARDS_TABLE} with {len(SAMPLE_STANDARDS)} domain playbooks.\n")
+        seeded_pinecone = seeded_pinecone or (vectordb_type == "pinecone")
     else:
-        print(f"Table {STANDARDS_TABLE} is ready ({standards_count} domain playbooks).\n")
+        print(f"Collection {STANDARDS_TABLE} is ready ({standards_count} domain playbooks).\n")
+
+    if seeded_pinecone:
+        print("Waiting 3s for Pinecone Serverless eventual consistency indexing...")
+        time.sleep(3)
 
 
-def run_multi_table_rag() -> None:
-    print("--- Multi-Table Adaptive RAG Troubleshooting Assistant (Type exit to quit) ---")
+def run_multi_table_rag(vectordb_type: str = "docker") -> None:
+    print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()}] (Type exit to quit) ---")
 
     while True:
         symptom = input("\nEnter the symptom of the database error: ").strip()
@@ -177,18 +231,20 @@ def run_multi_table_rag() -> None:
             print("Exiting RAG troubleshooting assistant.")
             break
 
-        runbook_hits = search_vector_objects(
+        runbook_hits = search_records(
             query_text=symptom,
-            search_type="dense",
-            top_k=2,
+            search_type="hybrid",
+            top_k=3,
             table_name=RUNBOOKS_TABLE,
+            vectordb_type=vectordb_type,
         )
 
-        standard_hits = search_vector_objects(
+        standard_hits = search_records(
             query_text=symptom,
             search_type="dense",
             top_k=1,
             table_name=STANDARDS_TABLE,
+            vectordb_type=vectordb_type,
         )
         matched_standard = standard_hits[0]
         matched_category = matched_standard["category"]
@@ -200,8 +256,6 @@ def run_multi_table_rag() -> None:
 
         candidate_lines = []
         for item in runbook_hits:
-            if float(item["score"]) < 0.75:
-                continue
             item_meta = item["metadata"]
             jira_id = item_meta.get("jira_ref", "N/A")
             candidate_lines.append(f"Jira ID: {jira_id}\nTitle: {item['title']}\nContent: {item['content']}")
@@ -276,32 +330,47 @@ def run_multi_table_rag() -> None:
         print("\n" + "-" * 65)
 
 
-
-def verify_target_available(db_target: str) -> None:
-    """Checks whether the selected PostgreSQL target (docker or aurora) is reachable before running."""
+def verify_target_available(vectordb_type: str) -> None:
+    """Checks whether the selected vector backend (docker, aurora, or pinecone) is reachable before running."""
     import os
     import sys
     import psycopg
 
+    if vectordb_type == "pinecone":
+        try:
+            indexes = list_pinecone_indexes()
+            print(f"Pinecone Serverless reachable (existing project indexes: {indexes}).")
+            return
+        except KeyError:
+            print(
+                "[ERROR] Missing PINECONE_API_KEY environment variable.\n"
+                "        Add PINECONE_API_KEY to your .env file and try again.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        except Exception as pc_err:
+            print(f"[ERROR] Failed to connect to Pinecone Serverless: {pc_err}", file=sys.stderr)
+            sys.exit(1)
+
     try:
-        with get_pg_connection(register_vec=False, db_target=db_target) as conn:
+        with get_pg_connection(register_vec=False, db_target=vectordb_type) as conn:
             with conn.cursor() as cur:
                 cur.execute("SELECT 1;")
     except KeyError as missing_env:
         print(
-            f"[ERROR] Missing required environment variable {missing_env} for target '{db_target}'.\n"
+            f"[ERROR] Missing required environment variable {missing_env} for target '{vectordb_type}'.\n"
             f"        Export AURORA_DB_HOST and AURORA_SECRET_ARN (or check .env) and try again.",
             file=sys.stderr,
         )
         sys.exit(1)
     except psycopg.OperationalError:
-        if db_target == "docker":
+        if vectordb_type == "docker":
             host = os.getenv("DB_HOST", "localhost")
             port = os.getenv("DB_PORT", "5432")
             print(
                 f"[ERROR] Expected local Docker PostgreSQL ('postgres-pgvector' at {host}:{port}) is not running or unreachable.\n"
                 f"        Start it with:  docker compose up -d postgres-pgvector\n"
-                f"        Or use Aurora:  python vectordb_rag_troubleshooting.py --db-target aurora",
+                f"        Or use Pinecone: python vectordb_rag_troubleshooting.py --db-target pinecone",
                 file=sys.stderr,
             )
         else:
@@ -329,26 +398,27 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(
         prog="vectordb_rag_troubleshooting.py",
-        description="Multi-Table Guardrailed RAG Troubleshooting Assistant (PostgreSQL pgvector + Gemini).",
+        description="Multi-Table Guardrailed RAG Troubleshooting Assistant (Docker pgvector | AWS Aurora | Pinecone Serverless).",
         epilog=(
             "Examples:\n"
-            "  python vectordb_rag_troubleshooting.py                     # Use local Docker pgvector (default)\n"
-            "  python vectordb_rag_troubleshooting.py --db-target docker  # Explicitly target local Docker\n"
-            "  python vectordb_rag_troubleshooting.py --db-target aurora  # Target AWS Aurora (verify-full TLS)"
+            "  python vectordb_rag_troubleshooting.py                        # Local Docker pgvector (default)\n"
+            "  python vectordb_rag_troubleshooting.py --db-target docker     # Local Docker pgvector\n"
+            "  python vectordb_rag_troubleshooting.py --db-target aurora     # AWS Aurora PostgreSQL (verify-full TLS)\n"
+            "  python vectordb_rag_troubleshooting.py --db-target pinecone   # Pinecone Serverless Vector DB"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
         "--db-target",
-        choices=["docker", "aurora"],
+        choices=["docker", "aurora", "pinecone"],
         default=os.getenv("DB_TARGET", "docker"),
-        help="PostgreSQL backend to connect to: 'docker' (local container, default) or 'aurora' (AWS RDS Aurora with verify-full TLS).",
+        help="Vector database backend: 'docker' (default), 'aurora' (AWS RDS Aurora), or 'pinecone' (Pinecone Serverless).",
     )
     args = parser.parse_args()
     os.environ["DB_TARGET"] = args.db_target
 
     verify_target_available(args.db_target)
-    print(f"Active PostgreSQL Target: {args.db_target.upper()}")
+    print(f"Active Vector DB Target: {args.db_target.upper()}")
 
-    ensure_tables_ready()
-    run_multi_table_rag()
+    ensure_tables_ready(vectordb_type=args.db_target)
+    run_multi_table_rag(vectordb_type=args.db_target)
