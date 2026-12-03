@@ -64,7 +64,7 @@ flowchart TD
    - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top result only.
 2. **Three-tier Pydantic gate (`RelevanceCheck`)**, on the selected LLM provider (Gemini at `temperature=0.0`; Claude at `CLAUDE_EFFORT`, since current Claude models don't accept `temperature`):
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
-   - `relevant_standard_id`: attaches the playbook only when it genuinely applies.
+   - `relevant_standard_id`: attaches the playbook when the symptom falls within the scope the playbook lists.
    - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
 3. **Grounded synthesis:** a Senior DBRE prompt that may cite only the standard IDs, Confluence URLs and Jira IDs that passed the gate.
 
@@ -152,20 +152,23 @@ RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 ```
 
-Results on 2026-12-03 (docker backend):
+Results on 2026-12-03 (docker backend), before and after one gate-prompt change:
 
-| Metric | Threshold | Gemini | Claude Haiku 5.5 (effort `medium`) |
-| :--- | :--- | ---: | ---: |
-| Scope accuracy | ≥ 95% | 96% | **100%** |
-| Jira recall | ≥ 80% | 100% | 100% |
-| Wrong-engine ticket shown | ≤ 10% | **16.7% ❌** | **0%** |
-| Standard precision | ≥ 80% | 85.7% | 100% |
-| Standard recall | ≥ 70% | **100%** | **50% ❌** |
-| Time for 25 cases | | ~7 min | ~1 min |
-| Cost of the run | | free tier | $0.0055 |
+| Metric | Threshold | Gemini before | Gemini after | Claude Haiku 5.5 before | Claude Haiku 5.5 after |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Scope accuracy | ≥ 95% | 96% | 96% | 100% | 100% |
+| Jira recall | ≥ 80% | 100% | 100% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | **16.7% ❌** | 0% * | 0% | 0% |
+| Standard precision | ≥ 80% | **78.6% ❌** | 91.7% | 100% | 100% |
+| Standard recall | ≥ 70% | 100% | 100% | 75% | **100%** |
+| Tests passed | | 4 / 6 | **6 / 6** | 6 / 6 | **6 / 6** |
+| Time / cost for 25 cases | | ~7 min / free tier | ~3 min / free tier | ~1 min / $0.006 | ~1 min / < $0.01 |
 
-- **Gemini** leaks one cross-engine ticket: MySQL `ERROR 1146` was shown the PostgreSQL ticket DBRE-184. Most Gemini calls in that run fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
-- **Claude** blocks every wrong-engine ticket but is conservative with playbooks: it left out the correct standard in half of the cases where one was retrieved.
+"Before" is the original gate prompt; "after" tells the gate to attach a playbook whenever the symptom is within the scope the playbook lists. Both columns are scored with the same labels. Claude results are at effort `medium`; at `low` its recall went from 88% to 100%, with all thresholds passing in both runs.
+
+- **The prompt change fixed Claude's playbook recall** (75% → 100%) without any loss of precision.
+- **\* Gemini's wrong-engine fix is probably luck, not the prompt.** The change didn't touch the Jira rule, and in both Gemini runs every gate call was answered by the fallback model `gemini-3.5-flash-lite`, because the primary models returned errors. A single case (MySQL `ERROR 1146` shown the PostgreSQL ticket DBRE-184) flips this metric between 0% and 16.7%. Repeat runs are needed before claiming a fix; the engine metadata filter on the roadmap is the structural fix.
+- **Gemini still over-attaches playbooks**, e.g. the performance playbook for a "too many clients" error.
 
 Details, the full metric list and step-by-step run instructions are in [`docs/llm-evals-guide.md`](docs/llm-evals-guide.md).
 

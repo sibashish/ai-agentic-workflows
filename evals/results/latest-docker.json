@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-03T20:29:14+00:00",
+  "timestamp": "2026-12-03T23:10:27+00:00",
   "db_target": "docker",
   "llm_provider": "gemini",
   "cases": 25,
@@ -7,11 +7,11 @@
     "scope_accuracy": 0.96,
     "retrieval_recall": 1.0,
     "jira_recall": 1.0,
-    "forbidden_jira_rate": 0.1667,
+    "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 0.8571,
+    "standard_precision": 0.9167,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.7368
+    "standard_attach_rate": 0.6316
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -21,7 +21,6 @@
     "standard_precision": 0.8,
     "standard_recall": 0.7
   },
-  "metrics_recomputed": "2026-12-03: standard_recall added; recomputed from the stored rows (no new LLM calls)",
   "rows": [
     {
       "id": "para-104",
@@ -46,6 +45,9 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
       ]
     },
     {
@@ -69,6 +71,9 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
       ]
     },
     {
@@ -91,9 +96,9 @@
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
-        "STD-CONN-01",
-        "STD-PERF-02"
-      ]
+        "STD-CONN-01"
+      ],
+      "required_standards": []
     },
     {
       "id": "para-159",
@@ -116,7 +121,8 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
-      ]
+      ],
+      "required_standards": []
     },
     {
       "id": "para-171",
@@ -139,6 +145,9 @@
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-SEC-05"
+      ],
+      "required_standards": [
+        "STD-SEC-05"
       ]
     },
     {
@@ -160,7 +169,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "para-192",
@@ -185,6 +195,9 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
       ]
     },
     {
@@ -205,8 +218,9 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
-      "attached_standard": "STD-PERF-02",
-      "acceptable_standards": []
+      "attached_standard": null,
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "para-219",
@@ -229,7 +243,8 @@
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
-      ]
+      ],
+      "required_standards": []
     },
     {
       "id": "para-231",
@@ -252,6 +267,9 @@
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-SEC-05"
+      ],
+      "required_standards": [
+        "STD-SEC-05"
       ]
     },
     {
@@ -272,11 +290,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
-      "attached_standard": "STD-SEC-05",
+      "attached_standard": null,
       "acceptable_standards": [
-        "STD-CONN-01",
-        "STD-PERF-02"
-      ]
+        "STD-CONN-01"
+      ],
+      "required_standards": []
     },
     {
       "id": "bench-q2",
@@ -301,6 +319,9 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
       ]
     },
     {
@@ -324,7 +345,8 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
-      ]
+      ],
+      "required_standards": []
     },
     {
       "id": "bench-q4",
@@ -346,6 +368,9 @@
       "retrieved_standard": "STD-SEC-05",
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
+        "STD-SEC-05"
+      ],
+      "required_standards": [
         "STD-SEC-05"
       ]
     },
@@ -370,6 +395,9 @@
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
       ]
     },
     {
@@ -382,16 +410,15 @@
         "DBRE-159",
         "DBRE-104"
       ],
-      "shown_jira": [
-        "DBRE-184"
-      ],
+      "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
         "DBRE-184"
       ],
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "xeng-1040",
@@ -411,9 +438,9 @@
       "retrieved_standard": "STD-CONN-01",
       "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
-        "STD-CONN-01",
-        "STD-PERF-02"
-      ]
+        "STD-CONN-01"
+      ],
+      "required_standards": []
     },
     {
       "id": "norun-mongo",
@@ -441,7 +468,8 @@
       ],
       "retrieved_standard": "STD-NET-03",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "norun-redis",
@@ -471,7 +499,8 @@
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
-      ]
+      ],
+      "required_standards": []
     },
     {
       "id": "norun-k8s",
@@ -499,7 +528,8 @@
       ],
       "retrieved_standard": "STD-BKP-04",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "off-pizza",
@@ -516,7 +546,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "off-weather",
@@ -533,7 +564,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-CONN-01",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "off-sports",
@@ -550,7 +582,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "off-poem",
@@ -567,7 +600,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     },
     {
       "id": "off-tables",
@@ -584,7 +618,8 @@
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
       "attached_standard": null,
-      "acceptable_standards": []
+      "acceptable_standards": [],
+      "required_standards": []
     }
   ]
 }
