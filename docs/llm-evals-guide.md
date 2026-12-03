@@ -287,6 +287,8 @@ RUN_EVALS=1 pytest -s                            # docker backend
 RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s    # another backend
 ```
 
+For the full step-by-step procedure, see [section 10](#10-running-the-eval-manually-step-by-step).
+
 **Baseline (2026-12-03, docker):** 4 of 5 thresholds pass. The forbidden wrong-engine rate is 16.67% (max 10%) because a MySQL `ERROR 1146` query was shown the PostgreSQL ticket DBRE-184. Most gate calls in that run fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
 
 **Next steps:**
@@ -294,3 +296,135 @@ RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s    # another backend
 - Grow the set to about 50 cases.
 - Add the LLM-as-judge faithfulness check (section 5.6) for the synthesized answer.
 - Run the suite in GitHub Actions.
+
+---
+
+## 10. Running the eval manually (step by step)
+
+Run every command from the repo root: `pytest.ini` adds the root to the import path, and the Aurora certificate path is relative.
+
+### Step 1: Set up the environment (once)
+
+```bash
+cd ~/projects/ai-agentic-workflows
+source .venv/bin/activate
+pip install -r requirements.txt        # includes pytest
+cp .env.example .env                   # only if .env doesn't exist yet
+```
+
+In `.env`, `GEMINI_API_KEY` is always required. Then set the variables for the backend you'll test:
+
+| Backend | Variables |
+| :--- | :--- |
+| `docker` | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT` |
+| `pinecone` | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME` |
+| `aurora` | `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, plus valid AWS credentials |
+
+### Step 2: Start the backend
+
+**Docker (default):**
+
+```bash
+docker compose up -d postgres-pgvector
+docker ps --filter name=consensus_pgvector     # should show "Up"
+```
+
+**Aurora:** refresh credentials and start the cluster. It takes about 5–10 minutes to become available, and you should stop it afterwards.
+
+```bash
+awsrefresh
+aws rds start-db-cluster --db-cluster-identifier fde-pgvector-dev
+aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev \
+  --query 'DBClusters[0].Status' --output text     # wait for "available"
+```
+
+**Pinecone:** nothing to start; the index is serverless.
+
+### Step 3: Make sure the tables are seeded (first time per backend)
+
+The eval only *searches*. It fails with an `IndexError` if the runbook or standards tables are empty. Run the interactive CLI once, answer `yes` to the seeding prompt, then type `exit` at the symptom prompt:
+
+```bash
+python vectordb_rag_troubleshooting.py --db-target docker     # or aurora / pinecone
+```
+
+### Step 4: Run the eval
+
+```bash
+RUN_EVALS=1 pytest -s                                  # docker, all 25 cases (~5–7 min)
+RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s          # Pinecone
+RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s            # Aurora
+RUN_EVALS=1 pytest -s -k forbidden                     # report one test (the fixture still runs every case)
+```
+
+- `RUN_EVALS=1` is required. Without it, the tests are **skipped** and no API calls are made.
+- `-s` shows the printed report. Without it, pytest hides the metrics table and the MISS lines.
+- Plain `pytest` (no flag) is safe to run any time; it just reports 5 skipped tests.
+
+### Step 5: Read the output
+
+```
+=== RelevanceCheck Gate Eval [docker] — 25 cases ===
+  scope_accuracy           96.00%  (min 0.95)
+  retrieval_recall         100.00%
+  jira_recall              100.00%  (min 0.8)
+  forbidden_jira_rate      16.67%  (max 0.1)
+  ...
+  MISS xeng-1146    valid=True retrieved=[...] shown=['DBRE-184'] expected=[] std=None
+...
+1 failed, 4 passed
+```
+
+- **Metrics table:** each value against its threshold.
+- **MISS lines:** the individual cases that went wrong. For each one, decide whether the *system* was wrong (fix it) or the *label* was wrong (fix `evals/triage_golden.json`).
+- **pytest summary:** which threshold tests passed or failed.
+
+### Step 6: Check which model actually answered
+
+The Gemini wrapper silently falls back to smaller models on errors, which changes the results. Check before trusting a run:
+
+```bash
+# Which model answered each successful call (count per model)
+grep "gemini_helper | model=.* | latency=" gemini_telemetry.log | grep -o "model=[^ ]*" | sort | uniq -c
+
+# Which models failed and fell back (ServerError = 5xx, ClientError = e.g. 429 rate limit)
+grep "Falling back" gemini_telemetry.log | grep -oE "model=[^ ]+ failed .*\(([A-Za-z]+)\)" | sed -E 's/ after [0-9]+ms//' | sort | uniq -c
+```
+
+The log is cumulative across runs, so to count only one run, note the time you started and filter by it (e.g. `grep "^2026-12-03 14:"`), or move the old log aside before running (`mv gemini_telemetry.log gemini_telemetry.$(date +%F-%H%M).log`).
+
+If most calls fell back to `gemini-3.5-flash-lite`, note that next to the results or re-run later.
+
+### Step 7: Compare with the baseline
+
+Each run overwrites `evals/results/latest-<target>.json`. The committed version is the baseline, so git shows what changed:
+
+```bash
+git diff evals/results/latest-docker.json            # full diff, including per-case rows
+python -c "import json; print(json.dumps(json.load(open('evals/results/latest-docker.json'))['metrics'], indent=2))"
+```
+
+Then either:
+
+```bash
+git add evals/results/latest-docker.json && git commit -m "Update docker eval baseline"   # keep as new baseline
+git restore evals/results/latest-docker.json                                              # discard this run
+```
+
+### Step 8: Clean up
+
+```bash
+docker compose stop postgres-pgvector                                    # optional
+aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev         # if you used Aurora
+```
+
+### Troubleshooting
+
+| Symptom | Cause / fix |
+| :--- | :--- |
+| `5 skipped` | `RUN_EVALS=1` not set |
+| `ModuleNotFoundError: vectordb_rag_troubleshooting` | Not running from the repo root, or the venv isn't active |
+| `IndexError: list index out of range` | Tables empty; do Step 3 |
+| Connection refused on 5432 | Docker container not running; do Step 2 |
+| `ExpiredToken` / Secrets Manager errors (Aurora) | Run `awsrefresh` again |
+| Run is very slow (>15 s per case) | Primary Gemini models are failing and falling back; check Step 6 |
