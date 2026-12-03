@@ -8,13 +8,13 @@ A Python and cloud-infrastructure toolkit for **multi-table guardrailed Retrieva
 | `aurora` | AWS Aurora PostgreSQL 16 + `pgvector` (Terraform) | Password from Secrets Manager, `sslmode=verify-full` with the RDS global CA bundle |
 | `pinecone` | Pinecone Serverless (768-dim, cosine) | `PINECONE_API_KEY`; each table maps to a namespace |
 
-All LLM and embedding calls go through a resilient Gemini wrapper (`google-genai` SDK). The repo also ships a hardened **DBRE toolbox** container image built by GitHub Actions, and a Kubernetes pod manifest for running it on EKS.
+The relevance gate and answer synthesis can run on **Gemini or Claude** (`--llm-provider gemini|claude`), both behind the same fallback wrapper contract. Embeddings always use Gemini (Claude has no embedding model). A golden-set **eval suite** (`evals/`) measures the gate on either provider. The repo also ships a hardened **DBRE toolbox** container image built by GitHub Actions, and a Kubernetes pod manifest for running it on EKS.
 
 ## Architecture
 
 ```mermaid
 flowchart TD
-    U[User: database incident symptom] --> CLI["vectordb_rag_troubleshooting.py<br/>--db-target docker | aurora | pinecone"]
+    U[User: database incident symptom] --> CLI["vectordb_rag_troubleshooting.py<br/>--db-target docker | aurora | pinecone<br/>--llm-provider gemini | claude"]
 
     CLI --> DISP{"Adapter dispatchers<br/>init_store · get_store_count<br/>store_record · search_records"}
 
@@ -45,19 +45,24 @@ flowchart TD
     GATE -->|off-topic| REJ[Reject query]
     GATE -->|verified context| SYN[Grounded synthesis:<br/>steps + cited STD IDs, Confluence URLs, Jira IDs]
 
+    LLM{{"helper/llm.py<br/>ask_llm · print_llm<br/>provider = --llm-provider / LLM_PROVIDER"}}
     GEM{{"helper/gemini_helper.py<br/>ask_gemini · text_to_vector<br/>model fallback · 15s timeout"}}
+    CLA{{"helper/claude_helper.py<br/>ask_claude<br/>Haiku 5.5 → Sonnet 5.5 fallback"}}
+    GATE -.-> LLM
+    SYN -.-> LLM
+    LLM -.gemini.-> GEM
+    LLM -.claude.-> CLA
     PGH -.embeddings / rerank.-> GEM
     PCH -.embeddings / rerank.-> GEM
-    GATE -.-> GEM
-    SYN -.-> GEM
     GEM -.telemetry.-> LOG[(gemini_telemetry.log)]
+    CLA -.telemetry.-> LOG
 ```
 
 ### RAG Pipeline (`vectordb_rag_troubleshooting.py`)
 1. **Retrieve from two collections:**
    - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine` and `severity` metadata), top 3 results.
    - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top result only.
-2. **Three-tier Pydantic gate (`RelevanceCheck`)**, run at `temperature=0.0`:
+2. **Three-tier Pydantic gate (`RelevanceCheck`)**, on the selected LLM provider (Gemini at `temperature=0.0`; Claude at `CLAUDE_EFFORT`, since current Claude models don't accept `temperature`):
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
    - `relevant_standard_id`: attaches the playbook only when it genuinely applies.
    - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
@@ -66,6 +71,12 @@ flowchart TD
 When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
 
 ### Helper Modules (`helper/`)
+* **`llm.py`**: `ask_llm()` / `print_llm()` route the gate and synthesis to Gemini or Claude. The provider comes from the `provider` argument, then `LLM_PROVIDER`, then defaults to `gemini`. Same adapter idea as the vector-backend dispatchers.
+* **`claude_helper.py`**
+  - `ask_claude()` has the same contract as `ask_gemini()`: text, or a validated Pydantic object via `response_schema=` (uses `messages.parse`).
+  - Tries `claude-haiku-5-5`, then `claude-sonnet-5-5` on an error, a refusal, or truncated output.
+  - `temperature` is accepted but ignored; `CLAUDE_EFFORT` (`low`…`max`, default `low`) controls thinking depth and cost.
+  - Logs model, latency, tokens, effort and stop reason to the same `gemini_telemetry.log`.
 * **`gemini_helper.py`**
   - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout.
   - `text_to_vector()` tries `gemini-embedding-001` → `text-embedding-004` and returns 768-dimension vectors.
@@ -78,7 +89,7 @@ When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` 
     - `dense`: cosine similarity with `<=>`.
     - `sparse`: keyword ranking with `ts_rank_cd`.
     - `hybrid`: a weighted blend of the two, controlled by `alpha`.
-    - `hybrid_rerank`: hybrid candidates reranked by Gemini.
+    - `hybrid_rerank`: hybrid candidates reranked by Gemini (always Gemini, regardless of `--llm-provider`).
 * **`pinecone_vectordb_helper.py`**
   - The four adapter functions: `init_pinecone_store`, `get_pinecone_namespace_count`, `store_pinecone_object`, `search_pinecone_objects`.
   - Index lifecycle: create, describe, configure and drop.
@@ -132,6 +143,32 @@ The raw output, full dense rankings and per-backend averages are in [`docs/bench
 - **Vector search alone can pick the wrong playbook.** The connection-slot query retrieves STD-SEC-05 rather than STD-CONN-01, which is another case for the gate.
 - **Latency includes Gemini embedding calls**, two per run. Docker's ~0.5s is mostly the embedding calls. Aurora's ~4.7s is mostly opening a new verify-full TLS connection over the internet for each search.
 
+## Gate Evals (`evals/`)
+
+`evals/test_triage_gate.py` runs 25 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts.
+
+```bash
+RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
+RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
+```
+
+Results on 2026-12-03 (docker backend):
+
+| Metric | Threshold | Gemini | Claude Haiku 5.5 (effort `medium`) |
+| :--- | :--- | ---: | ---: |
+| Scope accuracy | ≥ 95% | 96% | **100%** |
+| Jira recall | ≥ 80% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | **16.7% ❌** | **0%** |
+| Standard precision | ≥ 80% | 85.7% | 100% |
+| Standard recall | ≥ 70% | **100%** | **50% ❌** |
+| Time for 25 cases | | ~7 min | ~1 min |
+| Cost of the run | | free tier | $0.0055 |
+
+- **Gemini** leaks one cross-engine ticket: MySQL `ERROR 1146` was shown the PostgreSQL ticket DBRE-184. Most Gemini calls in that run fell back to `gemini-3.5-flash-lite` after server errors on the primary models.
+- **Claude** blocks every wrong-engine ticket but is conservative with playbooks: it left out the correct standard in half of the cases where one was retrieved.
+
+Details, the full metric list and step-by-step run instructions are in [`docs/llm-evals-guide.md`](docs/llm-evals-guide.md).
+
 ## Repository Structure
 
 ```text
@@ -142,9 +179,13 @@ ai-agentic-workflows/
 ├── vectordb_semantic_search.py       # pgvector seeding + interactive semantic error lookup
 ├── two_step_workflows.py             # Multi-step prompt chaining with Pydantic schemas
 ├── helper/
+│   ├── llm.py                           # Provider dispatcher: ask_llm / print_llm (gemini | claude)
 │   ├── gemini_helper.py                 # Gemini LLM + embedding client with fallback & telemetry
+│   ├── claude_helper.py                 # Claude LLM client (Haiku → Sonnet fallback, structured output)
 │   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
 │   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
+├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, results/)
+├── pytest.ini                        # Adds repo root to the import path for evals
 ├── docker-compose.yml                # postgres-pgvector (pg17) + dbre-toolbox (profile: tools)
 ├── docker/dbre-toolbox/              # Hardened DBRE toolbox image + Aurora TLS connectivity check
 ├── k8s/dbre-ops-pod.yaml             # EKS pod running the toolbox under an IRSA service account
@@ -169,7 +210,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-cp .env.example .env   # set GEMINI_API_KEY, POSTGRES_PASSWORD, and (optionally) PINECONE_API_KEY / AURORA_* vars
+cp .env.example .env   # set GEMINI_API_KEY, POSTGRES_PASSWORD, and (optionally) ANTHROPIC_API_KEY / PINECONE_API_KEY / AURORA_* vars
 ```
 
 ### 2. Run the RAG Agent Against Any Backend
@@ -186,12 +227,18 @@ python vectordb_rag_troubleshooting.py --db-target pinecone
 ```
 You can also set the target with the `DB_TARGET` env var instead of `--db-target`.
 
+To run the gate and synthesis on Claude instead of Gemini (requires `ANTHROPIC_API_KEY`; embeddings stay on Gemini):
+```bash
+python vectordb_rag_troubleshooting.py --db-target docker --llm-provider claude   # or set LLM_PROVIDER=claude
+```
+
 ### 3. Other Workflows
 ```bash
 python benchmark_rag.py             # 3-way benchmark
 python pinecone_operations_demo.py  # Pinecone lifecycle demo (creates & drops dbre-demo-sandbox)
 python vectordb_semantic_search.py  # Semantic search on local pgvector
 python two_step_workflows.py        # Prompt-chaining workflows
+RUN_EVALS=1 pytest -s               # Gate eval (add LLM_PROVIDER=claude or EVAL_DB_TARGET=pinecone)
 
 tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 ```
@@ -200,7 +247,9 @@ tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 
 | Variable | Used by |
 | :--- | :--- |
-| `GEMINI_API_KEY`, `GEMINI_LOG_FILE` | All Gemini calls |
+| `GEMINI_API_KEY`, `GEMINI_LOG_FILE` | All Gemini calls; the log file also receives Claude telemetry |
+| `ANTHROPIC_API_KEY`, `LLM_PROVIDER`, `CLAUDE_EFFORT` | Claude calls; default LLM provider (`gemini`); Claude effort (`low`) |
+| `RUN_EVALS`, `EVAL_DB_TARGET` | Enable the eval suite; its vector backend (`docker`) |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE` (or `DATABASE_URL`) | `docker` target |
 | `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, `AURORA_DB_PORT`, `AURORA_DB_NAME`, `AURORA_DB_USER`, `AURORA_SSL_ROOT_CERT`, `AWS_REGION` | `aurora` target |
 | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION` | `pinecone` target |

@@ -1,0 +1,71 @@
+"""
+Provider-neutral LLM entry point. Mirrors the vector-backend dispatchers: callers pass
+`provider` (or set LLM_PROVIDER) and get the same return contract from every provider.
+
+Embeddings are not dispatched here: Claude has no embedding model, so every store keeps
+using Gemini's text_to_vector() (768 dims).
+"""
+import os
+from typing import Type, TypeVar
+
+from pydantic import BaseModel
+
+from helper.claude_helper import ask_claude
+from helper.gemini_helper import DEFAULT_SYSTEM_ROLE, ask_gemini
+
+LLM_PROVIDERS = ("gemini", "claude")
+
+T = TypeVar("T", bound=BaseModel)
+
+
+def resolve_provider(provider: str | None = None) -> str:
+    """Returns the explicit provider, else $LLM_PROVIDER, else 'gemini'."""
+    resolved = (provider or os.getenv("LLM_PROVIDER") or "gemini").lower()
+    if resolved not in LLM_PROVIDERS:
+        raise ValueError(f"Unknown LLM provider '{resolved}'. Expected one of: {', '.join(LLM_PROVIDERS)}")
+    return resolved
+
+
+def ask_llm(
+    prompt: str,
+    system_instruction: str = DEFAULT_SYSTEM_ROLE,
+    temperature: float = 0.2,
+    model: str | None = None,
+    response_schema: Type[T] | None = None,
+    provider: str | None = None,
+) -> str | T:
+    """Routes to ask_gemini() or ask_claude(). `model` overrides that provider's fallback list."""
+    if resolve_provider(provider) == "claude":
+        return ask_claude(
+            prompt=prompt,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            model=model,
+            response_schema=response_schema,
+        )
+    return ask_gemini(
+        prompt=prompt,
+        system_instruction=system_instruction,
+        temperature=temperature,
+        model=model,
+        response_schema=response_schema,
+    )
+
+
+def print_llm(
+    prompt: str,
+    system_instruction: str = DEFAULT_SYSTEM_ROLE,
+    temperature: float = 0.2,
+    model: str | None = None,
+    provider: str | None = None,
+) -> None:
+    """Executes ask_llm() for text output and prints directly to the console."""
+    print(
+        ask_llm(
+            prompt=prompt,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            model=model,
+            provider=provider,
+        )
+    )

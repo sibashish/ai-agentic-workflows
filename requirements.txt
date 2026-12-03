@@ -31,3 +31,4 @@ websockets==17.4
 pinecone>=5.0.0
 boto3
 pytest==9.2.0
+anthropic==2.17.0

@@ -7,6 +7,7 @@ aggregate accuracy thresholds rather than failing on any single case.
 Run (makes ~75 Gemini calls against the selected backend):
     RUN_EVALS=1 pytest evals/ -s
     RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest evals/ -s
+    RUN_EVALS=1 LLM_PROVIDER=claude pytest evals/ -s
 """
 import json
 import os
@@ -15,12 +16,15 @@ from pathlib import Path
 
 import pytest
 
+from helper.llm import resolve_provider
 from vectordb_rag_troubleshooting import retrieve_and_gate
 
 EVAL_DIR = Path(__file__).parent
 GOLDEN_FILE = EVAL_DIR / "triage_golden.json"
 RESULTS_DIR = EVAL_DIR / "results"
 DB_TARGET = os.getenv("EVAL_DB_TARGET", "docker")
+LLM_PROVIDER = resolve_provider()
+RUN_NAME = DB_TARGET if LLM_PROVIDER == "gemini" else f"{DB_TARGET}-{LLM_PROVIDER}"
 
 THRESHOLDS = {
     "scope_accuracy": 0.95,
@@ -28,11 +32,12 @@ THRESHOLDS = {
     "forbidden_jira_rate": 0.10,
     "no_runbook_clean_rate": 0.66,
     "standard_precision": 0.80,
+    "standard_recall": 0.70,
 }
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_EVALS") != "1",
-    reason="LLM evals call Gemini; set RUN_EVALS=1 to run them.",
+    reason="LLM evals call a paid/rate-limited LLM API; set RUN_EVALS=1 to run them.",
 )
 
 
@@ -40,12 +45,45 @@ def _rate(hits: int, total: int) -> float:
     return round(hits / total, 4) if total else 1.0
 
 
+def compute_metrics(rows: list[dict]) -> dict:
+    """Aggregates per-case rows into gate metrics (also usable on saved results JSON)."""
+    valid_rows = [r for r in rows if r["expect_valid"] and r["got_valid"]]
+    recall_rows = [r for r in rows if r["expected_jira"]]
+    forbidden_rows = [r for r in rows if r["forbidden_jira"] and r["group"] != "no_runbook"]
+    no_runbook_rows = [r for r in rows if r["group"] == "no_runbook"]
+    standard_rows = [r for r in valid_rows if r["attached_standard"]]
+    # Cases where retrieval found an acceptable playbook, so the gate should have attached it
+    attachable_rows = [r for r in valid_rows if r["retrieved_standard"] in r["acceptable_standards"]]
+
+    metrics = {
+        "scope_accuracy": _rate(sum(r["expect_valid"] == r["got_valid"] for r in rows), len(rows)),
+        "retrieval_recall": _rate(
+            sum(set(r["expected_jira"]) <= set(r["retrieved_jira"]) for r in recall_rows), len(recall_rows)
+        ),
+        "jira_recall": _rate(
+            sum(set(r["expected_jira"]) <= set(r["shown_jira"]) for r in recall_rows), len(recall_rows)
+        ),
+        "forbidden_jira_rate": _rate(
+            sum(bool(set(r["forbidden_jira"]) & set(r["shown_jira"])) for r in forbidden_rows), len(forbidden_rows)
+        ),
+        "no_runbook_clean_rate": _rate(sum(not r["shown_jira"] for r in no_runbook_rows), len(no_runbook_rows)),
+        "standard_precision": _rate(
+            sum(r["attached_standard"] in r["acceptable_standards"] for r in standard_rows), len(standard_rows)
+        ),
+        "standard_recall": _rate(
+            sum(r["attached_standard"] == r["retrieved_standard"] for r in attachable_rows), len(attachable_rows)
+        ),
+        "standard_attach_rate": _rate(len(standard_rows), len(valid_rows)),
+    }
+    return metrics
+
+
 @pytest.fixture(scope="module")
 def eval_run() -> dict:
     cases = json.loads(GOLDEN_FILE.read_text())
     rows = []
     for case in cases:
-        runbook_hits, matched_standard, gate = retrieve_and_gate(case["query"], vectordb_type=DB_TARGET)
+        runbook_hits, matched_standard, gate = retrieve_and_gate(case["query"], vectordb_type=DB_TARGET, llm_provider=LLM_PROVIDER)
         retrieved = [h["metadata"].get("jira_ref") for h in runbook_hits]
         # Mirror run_multi_table_rag: only gate-approved IDs that were actually retrieved are shown.
         shown = [j for j in gate.relevant_jira_ids if j in retrieved]
@@ -67,42 +105,21 @@ def eval_run() -> dict:
             }
         )
 
-    valid_rows = [r for r in rows if r["expect_valid"] and r["got_valid"]]
-    recall_rows = [r for r in rows if r["expected_jira"]]
-    forbidden_rows = [r for r in rows if r["forbidden_jira"] and r["group"] != "no_runbook"]
-    no_runbook_rows = [r for r in rows if r["group"] == "no_runbook"]
-    standard_rows = [r for r in valid_rows if r["attached_standard"]]
-
-    metrics = {
-        "scope_accuracy": _rate(sum(r["expect_valid"] == r["got_valid"] for r in rows), len(rows)),
-        "retrieval_recall": _rate(
-            sum(set(r["expected_jira"]) <= set(r["retrieved_jira"]) for r in recall_rows), len(recall_rows)
-        ),
-        "jira_recall": _rate(
-            sum(set(r["expected_jira"]) <= set(r["shown_jira"]) for r in recall_rows), len(recall_rows)
-        ),
-        "forbidden_jira_rate": _rate(
-            sum(bool(set(r["forbidden_jira"]) & set(r["shown_jira"])) for r in forbidden_rows), len(forbidden_rows)
-        ),
-        "no_runbook_clean_rate": _rate(sum(not r["shown_jira"] for r in no_runbook_rows), len(no_runbook_rows)),
-        "standard_precision": _rate(
-            sum(r["attached_standard"] in r["acceptable_standards"] for r in standard_rows), len(standard_rows)
-        ),
-        "standard_attach_rate": _rate(len(standard_rows), len(valid_rows)),
-    }
+    metrics = compute_metrics(rows)
 
     run = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "db_target": DB_TARGET,
+        "llm_provider": LLM_PROVIDER,
         "cases": len(rows),
         "metrics": metrics,
         "thresholds": THRESHOLDS,
         "rows": rows,
     }
     RESULTS_DIR.mkdir(exist_ok=True)
-    (RESULTS_DIR / f"latest-{DB_TARGET}.json").write_text(json.dumps(run, indent=2) + "\n")
+    (RESULTS_DIR / f"latest-{RUN_NAME}.json").write_text(json.dumps(run, indent=2) + "\n")
 
-    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET}] — {len(rows)} cases ===")
+    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER}] — {len(rows)} cases ===")
     for name, value in metrics.items():
         limit = THRESHOLDS.get(name)
         bound = "" if limit is None else (f"  (max {limit})" if name == "forbidden_jira_rate" else f"  (min {limit})")
@@ -113,6 +130,7 @@ def eval_run() -> dict:
         or not set(r["expected_jira"]) <= set(r["shown_jira"])
         or set(r["forbidden_jira"]) & set(r["shown_jira"])
         or (r["attached_standard"] and r["attached_standard"] not in r["acceptable_standards"])
+        or (r["got_valid"] and r["retrieved_standard"] in r["acceptable_standards"] and not r["attached_standard"])
     ]
     for r in misses:
         print(
@@ -140,3 +158,7 @@ def test_no_runbook_clean_rate(eval_run):
 
 def test_standard_precision(eval_run):
     assert eval_run["metrics"]["standard_precision"] >= THRESHOLDS["standard_precision"]
+
+
+def test_standard_recall(eval_run):
+    assert eval_run["metrics"]["standard_recall"] >= THRESHOLDS["standard_recall"]

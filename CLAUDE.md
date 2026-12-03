@@ -14,9 +14,10 @@ There is no linter config or build step. The only tests are the LLM gate evals i
 RUN_EVALS=1 pytest -s                              # RelevanceCheck gate vs evals/triage_golden.json on docker
 RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s      # same against another backend
 RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture still runs every case)
+RUN_EVALS=1 LLM_PROVIDER=claude pytest -s          # Claude as the gate LLM (needs ANTHROPIC_API_KEY)
 ```
 
-They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json`. The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
+They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt
@@ -41,7 +42,9 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 
 ## Architecture
 
-**`helper/gemini_helper.py`** is the single entry point for every LLM and embedding call:
+**LLM provider dispatch.** `helper/llm.py` `ask_llm`/`print_llm` route to Gemini or Claude by `provider` (else `$LLM_PROVIDER`, default `gemini`); the RAG script exposes it as `--llm-provider`. `helper/claude_helper.py` mirrors `ask_gemini`'s contract (fallback `DEFAULT_CLAUDE_MODELS` Haiku 5.5 → Sonnet 5.5, Pydantic output via `messages.parse`) but ignores `temperature` (current Claude models reject sampling params; `CLAUDE_EFFORT` is the lever) and treats refusals/truncation as fallback triggers. Claude has no embedding model, so embeddings always go through Gemini. Other scripts still call `ask_gemini` directly.
+
+**`helper/gemini_helper.py`** owns embeddings, the telemetry log setup, and the Gemini LLM calls:
 - `ask_gemini(prompt, response_schema=PydanticModel)` walks `DEFAULT_FALLBACK_MODELS` in order on any exception, with a 15s client timeout. When a schema is passed it returns a validated Pydantic instance; otherwise it returns a string.
 - `text_to_vector()` falls back across `DEFAULT_EMBEDDING_MODELS`. All stores assume **768 dimensions**.
 - Logging goes to `GEMINI_LOG_FILE` (`gemini_telemetry.log`), so stdout stays clean for the interactive CLIs.

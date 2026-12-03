@@ -5,14 +5,17 @@ A reusable engineering reference for the **Multi-Table Guardrailed RAG Troublesh
 * AWS Aurora PostgreSQL (`verify-full` TLS + AWS Secrets Manager).
 * Pinecone Serverless.
 
-Measured latency and scores for all three backends are in [`benchmark-results-2026-12-03.md`](benchmark-results-2026-12-03.md).
+The relevance gate and synthesis run on Gemini or Claude (`--llm-provider`); embeddings always use Gemini.
+
+Measured latency and scores for all three backends are in [`benchmark-results-2026-12-03.md`](benchmark-results-2026-12-03.md). Gate accuracy per LLM provider is measured by the eval suite; see [`llm-evals-guide.md`](llm-evals-guide.md).
 
 ---
 
 ## 1. High-Level Execution Flow (8 Steps)
 
-1. **CLI Target Selection & Pre-Flight Reachability Check (`--db-target docker|aurora|pinecone`):**
+1. **CLI Target Selection & Pre-Flight Reachability Check (`--db-target docker|aurora|pinecone`, `--llm-provider gemini|claude`):**
    * Parses `--db-target`, defaulting to `$DB_TARGET`, then `docker`.
+   * Parses `--llm-provider`, defaulting to `$LLM_PROVIDER`, then `gemini`. It selects the LLM for the gate (step 6) and synthesis (step 7) only.
    * Verifies the backend is reachable: Pinecone by listing indexes; PostgreSQL by running `SELECT 1` with `connect_timeout=5`.
    * Prints a remediation command if local Docker is stopped, Aurora is paused or unreachable, `PINECONE_API_KEY` is missing, or AWS STS credentials have expired.
 2. **Idempotent Store & Index Setup (`ensure_tables_ready`):** Initializes two collections through the backend dispatchers: `dba_runbooks` (10 multi-engine Jira scenarios) and `dba_architecture_standards` (5 domain playbooks).
@@ -31,13 +34,13 @@ Measured latency and scores for all three backends are in [`benchmark-results-20
      Pinecone has no sparse index, so the dispatcher runs this lookup as `dense`.
    * **`dba_architecture_standards`: dense search (`search_type="dense"`, `top_k=1`).** Matches broad operational symptoms to the closest internal Confluence playbook.
    * **Known limitation:** `plainto_tsquery` requires *every* query token to match. Full error messages almost never match every token, so the sparse score is usually 0 and the hybrid score is exactly half the dense score. In the 2026-12-03 benchmark this happened on all 5 queries. Switching to OR-joined tokens is on the roadmap (see Pattern C).
-6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Passes the symptom and raw candidates to `ask_gemini()` (`temperature=0.0`) **before printing any matches to stdout**, to enforce three rules:
+6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Steps 5 and 6 live in `retrieve_and_gate()`, which the eval suite also calls directly. It passes the symptom and raw candidates to `ask_llm()` **before printing any matches to stdout**. `ask_llm()` routes to `ask_gemini()` (`temperature=0.0`) or `ask_claude()` (Haiku 5.5 → Sonnet 5.5; `temperature` is ignored and `CLAUDE_EFFORT` sets thinking depth). The gate enforces three rules:
    * Reject off-topic queries (`is_valid_db_issue`).
    * Verify whether the matched domain standard truly applies (`relevant_standard_id`).
    * Filter out false-positive Jira tickets (`relevant_jira_ids`), printing `No relevant Jira IDs found.` when none pass.
-7. **Grounded Context Augmentation & Cited Synthesis (RAG Steps 2 & 3 — Augment & Generate):** Combines the symptom with only the gate-approved playbook (with its Confluence URL) and the verified Jira runbooks. `print_gemini()` (`temperature=0.1`) then generates a step-by-step troubleshooting plan and prints it once complete. The response is not streamed.
-8. **File Telemetry Logging:** Every Gemini call logs to `gemini_telemetry.log`, not stdout:
-   * Generation calls: model, latency (ms) and input/output token counts.
+7. **Grounded Context Augmentation & Cited Synthesis (RAG Steps 2 & 3 — Augment & Generate):** Combines the symptom with only the gate-approved playbook (with its Confluence URL) and the verified Jira runbooks. `print_llm()` on the same provider (`temperature=0.1` on Gemini) then generates a step-by-step troubleshooting plan and prints it once complete. The response is not streamed.
+8. **File Telemetry Logging:** Every Gemini and Claude call logs to `gemini_telemetry.log`, not stdout:
+   * Generation calls: model, latency (ms) and input/output token counts. Claude calls also log the effort level and stop reason.
    * Embedding calls: model, dimensions and latency.
    * Failures: the exception type and which model the call fell back to.
 
@@ -51,9 +54,11 @@ Measured latency and scores for all three backends are in [`benchmark-results-20
 | **PostgreSQL 17 / AWS Aurora + `pgvector`** | `--db-target docker` uses `localhost:5432`. `--db-target aurora` uses `sslmode=verify-full` with `certs/global-bundle.pem`, plus a Secrets Manager password lookup cached in-process (`_AURORA_PASSWORD_CACHE`). | The same code runs on a laptop and on AWS Aurora, with no ETL. Each search opens a new connection, so cloud latency is dominated by TLS setup (~4.7s per query vs ~0.5s on Docker in the benchmark). |
 | **Pinecone Serverless** | One 768-dim cosine index (`PINECONE_INDEX_NAME`) with one namespace per table. Supports metadata pre-filtering and optional `hybrid_rerank` via Gemini. | Managed vector store with no database to operate. Dense scores matched Docker pgvector to 4 decimal places in the benchmark. |
 | **Hybrid Search (`HNSW` + `GIN`)** | Blends HNSW cosine similarity (`<=>`) with `'simple'` GIN full-text search (`ts_rank_cd` + `plainto_tsquery`) on PostgreSQL. | Designed to boost exact error codes and object names. Currently limited by `plainto_tsquery`'s every-token-must-match rule (see Step 5). |
+| **LLM Provider Dispatch (`helper/llm.py`)** | `ask_llm` / `print_llm` route on `provider` (`gemini` \| `claude`), each with its own model fallback list and the same return contract (text or a validated Pydantic object). | The gate and synthesis can be compared across providers with the same eval, and switching providers is a flag, not a code change. Claude has no embedding model, so vectors stay on Gemini and no re-indexing is needed. |
 | **Combined `title + content` Embeddings** | Embeds `f"{title}\n{content}"` via `gemini-embedding-001` (768 dims) on every backend. | Error phrases in Jira titles (`ERROR: relation does not exist`) directly boost vector recall. |
 | **Pre-Flight Health & Auth Checks** | `verify_target_available()` covers all three backends. It catches `OperationalError`, missing env vars, a missing `PINECONE_API_KEY` and expired AWS STS credentials. | Prevents silent TCP hangs and cryptic stack traces during live incident response. |
-| **Three-Tier Pydantic Guardrail** | Evaluates candidates via `RelevanceCheck` (`BaseModel`) at `temperature=0.0` before displaying or injecting context. | Vector scores alone can't do this. In the benchmark, an off-topic query scored 0.6767, and a wrong-engine ticket outranked the correct one by 0.0084. |
+| **Three-Tier Pydantic Guardrail** | Evaluates candidates via `RelevanceCheck` (`BaseModel`) on the selected provider (Gemini at `temperature=0.0`) before displaying or injecting context. | Vector scores alone can't do this. In the benchmark, an off-topic query scored 0.6767, and a wrong-engine ticket outranked the correct one by 0.0084. |
+| **Golden-Set Gate Eval (`evals/`)** | 25 labeled cases scored on scope accuracy, Jira recall, wrong-engine Jira rate, and standard precision/recall, with aggregate thresholds (`RUN_EVALS=1 pytest -s`). | Turns gate quality into numbers per provider. On 2026-12-03: Gemini leaked one wrong-engine ticket (16.7%) but attached every correct playbook; Claude Haiku 5.5 leaked none but attached only 50% of the correct playbooks. |
 
 ---
 
@@ -224,9 +229,10 @@ def store_vector_object(
 ```
 
 ### Pattern C: Hybrid Retrieval + Three-Tier Pydantic Gate (Post-Gate-Only Output)
-Runs hybrid search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=1`) on `dba_architecture_standards` through the dispatcher. Only candidates verified by `RelevanceCheck` are displayed.
+Runs hybrid search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=1`) on `dba_architecture_standards` through the dispatcher. Only candidates verified by `RelevanceCheck` are displayed. Retrieval and the gate are in `retrieve_and_gate()`; the printing is in `run_multi_table_rag()`.
 
 ```python
+# retrieve_and_gate(symptom, vectordb_type, llm_provider)
 runbook_hits = search_records(
     query_text=symptom,
     search_type="hybrid",
@@ -243,13 +249,15 @@ standard_hits = search_records(
     vectordb_type=vectordb_type,
 )
 
-gate: RelevanceCheck = ask_gemini(
+gate: RelevanceCheck = ask_llm(
     prompt=gate_prompt,
     system_instruction="You are a strict technical triage gatekeeper. Reject off-topic queries and loosely related matches.",
     temperature=0.0,
     response_schema=RelevanceCheck,
+    provider=llm_provider,
 )
 
+# run_multi_table_rag(vectordb_type, llm_provider)
 if not gate.is_valid_db_issue:
     print("\nOff-topic query detected: This assistant only handles database and cloud infrastructure troubleshooting.")
     print("-" * 65)
@@ -268,6 +276,7 @@ else:
 **Roadmap (from the 2026-12-03 benchmark):**
 * **Embed once, look up in parallel:** embed the symptom once and run both lookups at the same time (e.g. `ThreadPoolExecutor`). This halves embedding calls and overlaps the two lookups.
 * **Pool PostgreSQL connections:** use `psycopg_pool.ConnectionPool` so Aurora doesn't pay for a new verify-full TLS connection on every search.
+* **Engine metadata filter:** detect MySQL vs PostgreSQL in the symptom and filter on the `engine` metadata, so wrong-engine tickets never reach the gate (targets the Gemini eval failure on `ERROR 1146`).
 * **OR-joined tokens for sparse matching:** replace `plainto_tsquery` with OR-joined tokens, e.g. `to_tsquery('simple', 'lock | wait | timeout | 1205')`, so long error messages still get a non-zero sparse score.
 
 ### Pattern D: Grounded Context Augmentation & Cited Generation (RAG Steps 2 & 3)
@@ -284,9 +293,10 @@ augmented_prompt = (
     "3. Do not fabricate internal policies or ticket numbers."
 )
 
-print_gemini(
+print_llm(
     prompt=augmented_prompt,
     system_instruction="You are a Senior Database Reliability Engineer delivering grounded, actionable incident guidance.",
     temperature=0.1,
+    provider=llm_provider,
 )
 ```

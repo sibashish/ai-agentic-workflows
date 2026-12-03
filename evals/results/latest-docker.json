@@ -1,6 +1,7 @@
 {
   "timestamp": "2026-12-03T20:29:14+00:00",
   "db_target": "docker",
+  "llm_provider": "gemini",
   "cases": 25,
   "metrics": {
     "scope_accuracy": 0.96,
@@ -9,6 +10,7 @@
     "forbidden_jira_rate": 0.1667,
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 0.8571,
+    "standard_recall": 1.0,
     "standard_attach_rate": 0.7368
   },
   "thresholds": {
@@ -16,8 +18,10 @@
     "jira_recall": 0.8,
     "forbidden_jira_rate": 0.1,
     "no_runbook_clean_rate": 0.66,
-    "standard_precision": 0.8
+    "standard_precision": 0.8,
+    "standard_recall": 0.7
   },
+  "metrics_recomputed": "2026-12-03: standard_recall added; recomputed from the stored rows (no new LLM calls)",
   "rows": [
     {
       "id": "para-104",

@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from helper.gemini_helper import ask_gemini, print_gemini
+from helper.llm import ask_llm, print_llm, resolve_provider
 from helper.pinecone_vectordb_helper import (
     get_pinecone_namespace_count,
     init_pinecone_store,
@@ -222,7 +222,9 @@ def ensure_tables_ready(vectordb_type: str = "docker") -> None:
         time.sleep(3)
 
 
-def retrieve_and_gate(symptom: str, vectordb_type: str = "docker") -> tuple[list[dict], dict, RelevanceCheck]:
+def retrieve_and_gate(
+    symptom: str, vectordb_type: str = "docker", llm_provider: str | None = None
+) -> tuple[list[dict], dict, RelevanceCheck]:
     """Retrieves runbook + standard candidates and runs the RelevanceCheck gate (no printing)."""
     runbook_hits = search_records(
         query_text=symptom,
@@ -260,17 +262,19 @@ def retrieve_and_gate(symptom: str, vectordb_type: str = "docker") -> tuple[list
         "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
     )
 
-    gate: RelevanceCheck = ask_gemini(
+    gate: RelevanceCheck = ask_llm(
         prompt=gate_prompt,
         system_instruction="You are a strict technical triage gatekeeper. Reject off-topic queries and loosely related matches.",
         temperature=0.0,
         response_schema=RelevanceCheck,
+        provider=llm_provider,
     )
     return runbook_hits, matched_standard, gate
 
 
-def run_multi_table_rag(vectordb_type: str = "docker") -> None:
-    print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()}] (Type exit to quit) ---")
+def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None = None) -> None:
+    llm_provider = resolve_provider(llm_provider)
+    print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()} | {llm_provider.upper()}] (Type exit to quit) ---")
 
     while True:
         symptom = input("\nEnter the symptom of the database error: ").strip()
@@ -278,7 +282,7 @@ def run_multi_table_rag(vectordb_type: str = "docker") -> None:
             print("Exiting RAG troubleshooting assistant.")
             break
 
-        runbook_hits, matched_standard, gate = retrieve_and_gate(symptom, vectordb_type=vectordb_type)
+        runbook_hits, matched_standard, gate = retrieve_and_gate(symptom, vectordb_type=vectordb_type, llm_provider=llm_provider)
         matched_category = matched_standard["category"]
         standard_meta = matched_standard["metadata"]
         standard_id = standard_meta.get("standard_id", "N/A")
@@ -328,10 +332,11 @@ def run_multi_table_rag(vectordb_type: str = "docker") -> None:
             "3. Do not fabricate internal policies or ticket numbers."
         )
 
-        print_gemini(
+        print_llm(
             prompt=augmented_prompt,
             system_instruction="You are a Senior Database Reliability Engineer delivering grounded, actionable incident guidance.",
             temperature=0.1,
+            provider=llm_provider,
         )
 
         print("\n" + "-" * 65)
@@ -411,7 +416,8 @@ if __name__ == "__main__":
             "  python vectordb_rag_troubleshooting.py                        # Local Docker pgvector (default)\n"
             "  python vectordb_rag_troubleshooting.py --db-target docker     # Local Docker pgvector\n"
             "  python vectordb_rag_troubleshooting.py --db-target aurora     # AWS Aurora PostgreSQL (verify-full TLS)\n"
-            "  python vectordb_rag_troubleshooting.py --db-target pinecone   # Pinecone Serverless Vector DB"
+            "  python vectordb_rag_troubleshooting.py --db-target pinecone   # Pinecone Serverless Vector DB\n"
+            "  python vectordb_rag_troubleshooting.py --llm-provider claude  # Claude for the gate + synthesis (embeddings stay Gemini)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -421,11 +427,17 @@ if __name__ == "__main__":
         default=os.getenv("DB_TARGET", "docker"),
         help="Vector database backend: 'docker' (default), 'aurora' (AWS RDS Aurora), or 'pinecone' (Pinecone Serverless).",
     )
+    parser.add_argument(
+        "--llm-provider",
+        choices=["gemini", "claude"],
+        default=os.getenv("LLM_PROVIDER", "gemini"),
+        help="LLM for the relevance gate and answer synthesis: 'gemini' (default) or 'claude'. Embeddings always use Gemini.",
+    )
     args = parser.parse_args()
     os.environ["DB_TARGET"] = args.db_target
 
     verify_target_available(args.db_target)
-    print(f"Active Vector DB Target: {args.db_target.upper()}")
+    print(f"Active Vector DB Target: {args.db_target.upper()} | LLM Provider: {args.llm_provider.upper()}")
 
     ensure_tables_ready(vectordb_type=args.db_target)
-    run_multi_table_rag(vectordb_type=args.db_target)
+    run_multi_table_rag(vectordb_type=args.db_target, llm_provider=args.llm_provider)
