@@ -123,6 +123,8 @@ python benchmark_rag.py   # all three backends must be reachable
 | | aurora | 4689.87 | 4718.70 | DBRE-104 (0.3285) | STD-PERF-02 (0.6702) |
 | | pinecone | 1308.42 | 1397.05 | DBRE-104 (0.6571) | STD-PERF-02 (0.6767) |
 
+The raw output, full dense rankings and per-backend averages are in [`docs/benchmark-results-2026-12-03.md`](docs/benchmark-results-2026-12-03.md).
+
 **What the numbers show:**
 - **All three backends return the same top hit for every query.** Retrieval quality doesn't depend on which backend you use.
 - **The off-topic query still scores high.** Its top standard scores ~0.67–0.68, against 0.77–0.82 for real incidents, so the gap a score threshold would have to separate is only about 0.1. On Pinecone (dense only), even its top Jira match scores 0.66. This is why the `RelevanceCheck` gate exists.
