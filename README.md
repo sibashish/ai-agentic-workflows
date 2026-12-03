@@ -1,129 +1,300 @@
-# Gemini Agentic Workflows & Multi-Table `pgvector` RAG Engine
+# AI Agentic Workflows & Multi-Backend Vector RAG Engine
 
-A production-oriented Python toolkit demonstrating **multi-table Guardrailed Retrieval-Augmented Generation (RAG)**, **PostgreSQL 17 (`pgvector`) hybrid vector + keyword retrieval**, **multi-step prompt chaining**, **automatic model fallback**, **Pydantic structured JSON outputs**, and **file-based telemetry logging** using the official `google-genai` SDK.
+A Python and cloud-infrastructure toolkit for **multi-table guardrailed Retrieval-Augmented Generation (RAG)**. The same RAG pipeline runs against three interchangeable vector backends:
 
-## Architecture Overview
+| `--db-target` | Backend | Connection |
+| :--- | :--- | :--- |
+| `docker` *(default)* | Local PostgreSQL 17 + `pgvector` (`docker compose`) | `POSTGRES_*` env vars, `DB_SSLMODE` |
+| `aurora` | AWS Aurora PostgreSQL 16 + `pgvector` (Terraform) | Password from Secrets Manager, `sslmode=verify-full` with the RDS global CA bundle |
+| `pinecone` | Pinecone Serverless (768-dim, cosine) | `PINECONE_API_KEY`; each table maps to a namespace |
 
-Every LLM and embedding call passes through a resilient wrapper (`gemini_helper.py`) that enforces a strict 15-second timeout, automatically fails over across model tiers on errors or timeouts, validates structured JSON schemas via Pydantic, and routes token/latency metrics to `gemini_telemetry.log` to keep CLI execution clean.
+All LLM and embedding calls go through a resilient Gemini wrapper (`google-genai` SDK). The repo also ships a hardened **DBRE toolbox** container image built by GitHub Actions, and a Kubernetes pod manifest for running it on EKS.
+
+## Architecture
 
 ```mermaid
 flowchart TD
-    A[User Input / Incident Symptom] --> B{Workflow Mode}
+    U[User: database incident symptom] --> CLI["vectordb_rag_troubleshooting.py<br/>--db-target docker | aurora | pinecone"]
 
-    B -->|2-Step Prompt Chaining| C[Step 1: Structured Analysis]
-    B -->|Multi-Table Guardrailed RAG| D[vector_database_helper_gemini.py\n4-Mode Retrieval Engine]
+    CLI --> DISP{"Adapter dispatchers<br/>init_store · get_store_count<br/>store_record · search_records"}
 
-    subgraph PostgreSQL 17 + pgvector
-        D --> E[(dba_runbooks\nHistorical Jira Fixes + VECTOR 768)]
-        D --> F[(dba_architecture_standards\nDomain Playbooks & Confluence URLs)]
-        E --- G[HNSW Cosine + GIN Full-Text Indexes]
-        F --- G
+    DISP -->|docker| PGH["helper/vector_database_helper_gemini.py"]
+    DISP -->|aurora| PGH
+    DISP -->|pinecone| PCH["helper/pinecone_vectordb_helper.py"]
+
+    subgraph Local["Local Docker · PostgreSQL 17"]
+        D1[(dba_runbooks)]
+        D2[(dba_architecture_standards)]
+    end
+    subgraph AWS["AWS Aurora PostgreSQL 16 · verify-full TLS"]
+        A1[(dba_runbooks)]
+        A2[(dba_architecture_standards)]
+        SM[Secrets Manager<br/>master password]
+    end
+    subgraph PC["Pinecone Serverless · dbre-knowledge-base"]
+        P1[(namespace: dba_runbooks)]
+        P2[(namespace: dba_architecture_standards)]
     end
 
-    C --> H{gemini_helper.py}
-    D --> H
-    H -->|Timeout / 503 / 504| I[Fallback Model Chain]
-    H -->|200 OK| J[Validated Pydantic JSON / Embeddings]
-    I --> J
-    H -.->|Async File Telemetry| K[(gemini_telemetry.log)]
-    J --> L{3-Tier Pydantic Gate\nScope + Standard + Jira Filter}
-    L -->|Off-Topic Query| N[Reject Out-of-Domain Request]
-    L -->|Valid DB Issue| O[Context Augmentation & Synthesis]
-    O --> H
-    H --> M[Cited Confluence URLs, Jira IDs & Remediation Plan]
+    PGH -->|HNSW cosine + GIN full-text| Local
+    PGH -->|HNSW cosine + GIN full-text| AWS
+    PCH -->|dense cosine + metadata filter| PC
+
+    DISP --> HITS["Unified hits<br/>{id, title, category, content, metadata, score}"]
+    HITS --> GATE{"RelevanceCheck gate (Pydantic)<br/>is_valid_db_issue · relevant_standard_id · relevant_jira_ids"}
+    GATE -->|off-topic| REJ[Reject query]
+    GATE -->|verified context| SYN[Grounded synthesis:<br/>steps + cited STD IDs, Confluence URLs, Jira IDs]
+
+    GEM{{"helper/gemini_helper.py<br/>ask_gemini · text_to_vector<br/>model fallback · 15s timeout"}}
+    PGH -.embeddings / rerank.-> GEM
+    PCH -.embeddings / rerank.-> GEM
+    GATE -.-> GEM
+    SYN -.-> GEM
+    GEM -.telemetry.-> LOG[(gemini_telemetry.log)]
 ```
 
-## Key Features
-* **Multi-Table Guardrailed RAG (`vectordb_rag_troubleshooting.py`):** Queries two separate `pgvector` collections in parallel—`dba_runbooks` (specific past Jira incidents) and `dba_architecture_standards` (broad domain playbooks with Confluence URLs)—and passes candidates through a **Three-Tier Pydantic Gate (`RelevanceCheck`)**:
-  1. **Out-of-Domain Scope Guardrail (`is_valid_db_issue`):** Immediately detects and rejects non-technical or unrelated prompts (preventing forced context injection and hallucinated runbooks).
-  2. **Domain Standard Verification (`relevant_standard_id`):** Attaches internal Confluence playbooks (`STD-CONN-01`, `STD-PERF-02`, etc.) only when they genuinely apply to the user's symptom.
-  3. **Jira False-Positive Filter (`relevant_jira_ids`):** Surfaces exact Jira IDs (`DBRE-104`, etc.) only when a historical ticket solves the specific database engine and error symptom.
-* **Zero-ETL Hybrid Search in PostgreSQL (`vector_database_helper_gemini.py`):** Combines dense semantic cosine similarity (`<=>`) via **HNSW** indexes with sparse full-text keyword ranking (`ts_rank_cd`) via **GIN** indexes inside a single ACID-compliant PostgreSQL 17 instance.
-* **4-Mode Unified Retrieval Engine:** Supports `"dense"`, `"sparse"`, `"hybrid"` (weighted `alpha` blending), and `"hybrid_rerank"` (two-stage retrieval with Pydantic-enforced LLM reranking), plus `'simple'` Unicode tokenization for cross-lingual queries (including Assamese, Hindi, and Spanish).
-* **Resilient Model & Embedding Fallback (`gemini_helper.py`):** Automatically fails over across text models (`gemini-3.8-flash` -> `gemini-3.5-flash` -> `gemini-3.5-flash-lite` -> `gemini-3.1-flash-lite`) and embedding models (`gemini-embedding-001` -> `text-embedding-004`) with configurable 15-second timeouts.
-* **Clean Console + File Telemetry:** Captures HTTP status codes, model latency (`ms`), embedding dimensions, and input/output token counts in `gemini_telemetry.log` without cluttering stdout.
+### RAG Pipeline (`vectordb_rag_troubleshooting.py`)
+1. **Retrieve from two collections:**
+   - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine` and `severity` metadata), top 3 results.
+   - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top result only.
+2. **Three-tier Pydantic gate (`RelevanceCheck`)**, run at `temperature=0.0`:
+   - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
+   - `relevant_standard_id`: attaches the playbook only when it genuinely applies.
+   - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
+3. **Grounded synthesis:** a Senior DBRE prompt that may cite only the standard IDs, Confluence URLs and Jira IDs that passed the gate.
+
+When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
+
+### Helper Modules (`helper/`)
+* **`gemini_helper.py`**
+  - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout.
+  - `text_to_vector()` tries `gemini-embedding-001` → `text-embedding-004` and returns 768-dimension vectors.
+  - Pass `response_schema=` to get validated Pydantic output.
+  - Model, latency and token counts are logged to `gemini_telemetry.log`.
+* **`vector_database_helper_gemini.py`**
+  - `get_pg_connection()` connects to Docker or Aurora. Aurora uses a password fetched from Secrets Manager (and cached) plus verify-full TLS.
+  - `init_vector_table()` runs `CREATE EXTENSION vector` and builds an HNSW (`vector_cosine_ops`, `m=16`, `ef_construction=64`) index and a GIN `to_tsvector('simple', …)` index.
+  - Also provides `store_vector_object()`, `get_vector_object()`, and `search_vector_objects()` with four modes:
+    - `dense`: cosine similarity with `<=>`.
+    - `sparse`: keyword ranking with `ts_rank_cd`.
+    - `hybrid`: a weighted blend of the two, controlled by `alpha`.
+    - `hybrid_rerank`: hybrid candidates reranked by Gemini.
+* **`pinecone_vectordb_helper.py`**
+  - The four adapter functions: `init_pinecone_store`, `get_pinecone_namespace_count`, `store_pinecone_object`, `search_pinecone_objects`.
+  - Index lifecycle: create, describe, configure and drop.
+  - Records: batch upsert, fetch, metadata update, delete, and namespace drop.
+  - Record IDs are deterministic: the `jira_ref` or `standard_id` value.
+  - Pinecone has no sparse index here, so the RAG dispatcher runs `sparse` and `hybrid` queries as `dense`.
+
+To plug in another vector database (Qdrant, Weaviate, OpenSearch, …), see [`docs/how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md).
+
+## 3-Way Retrieval Benchmark (`benchmark_rag.py`)
+
+`benchmark_rag.py` runs the RAG agent's exact retrieval path against **Docker pgvector, AWS Aurora and Pinecone** for five queries:
+- Postgres connection-slot exhaustion
+- MySQL lock wait timeout
+- HNSW build out of memory
+- Aurora SSL verify failure
+- An off-topic pizza question (a negative control)
+
+Each query runs 3 times. For each backend and query, the script reports average and max latency for the combined runbook (hybrid, top 3) and standard (dense, top 1) searches, plus the top Jira and standard hit with its score. Latency includes the Gemini embedding call for each search.
+
+```bash
+python benchmark_rag.py   # all three backends must be reachable
+```
+
+**Latest results (2026-12-03):** run from a laptop against local Docker, Aurora `db.t4g.medium` in `us-east-1`, and Pinecone Serverless in `aws/us-east-1`.
+
+| Query | Target | Avg (ms) | Max (ms) | Top Jira (Score) | Top Std (Score) |
+| :--- | :--- | ---: | ---: | :--- | :--- |
+| `FATAL: remaining connection slots are reserved…` | docker | 613.87 | 773.36 | DBRE-142 (0.4308) | STD-SEC-05 (0.7701) |
+| | aurora | 4848.95 | 4966.62 | DBRE-142 (0.4308) | STD-SEC-05 (0.7813) |
+| | pinecone | 1577.56 | 2007.80 | DBRE-142 (0.8616) | STD-SEC-05 (0.7701) |
+| `ERROR 1205 (HY000): Lock wait timeout exceeded…` | docker | 550.39 | 575.31 | DBRE-192 (0.4188) | STD-PERF-02 (0.7713) |
+| | aurora | 4753.72 | 4849.69 | DBRE-192 (0.4188) | STD-PERF-02 (0.7849) |
+| | pinecone | 1396.96 | 1420.89 | DBRE-192 (0.8377) | STD-PERF-02 (0.7713) |
+| `CREATE INDEX using hnsw fails with out of memory` | docker | 495.12 | 499.98 | DBRE-159 (0.4611) | STD-PERF-02 (0.7659) |
+| | aurora | 4726.10 | 4803.87 | DBRE-159 (0.4611) | STD-PERF-02 (0.7741) |
+| | pinecone | 1313.83 | 1352.25 | DBRE-159 (0.9221) | STD-PERF-02 (0.7659) |
+| `SSL certificate verify failed on Aurora endpoint` | docker | 489.07 | 494.65 | DBRE-231 (0.4432) | STD-SEC-05 (0.8124) |
+| | aurora | 4639.41 | 4707.28 | DBRE-231 (0.4432) | STD-SEC-05 (0.8246) |
+| | pinecone | 1326.88 | 1357.19 | DBRE-231 (0.8863) | STD-SEC-05 (0.8124) |
+| `What is the best pizza recipe in New York?` *(off-topic)* | docker | 508.10 | 547.72 | DBRE-104 (0.3285) | STD-PERF-02 (0.6767) |
+| | aurora | 4689.87 | 4718.70 | DBRE-104 (0.3285) | STD-PERF-02 (0.6702) |
+| | pinecone | 1308.42 | 1397.05 | DBRE-104 (0.6571) | STD-PERF-02 (0.6767) |
+
+**What the numbers show:**
+- **All three backends return the same top hit for every query.** Retrieval quality doesn't depend on which backend you use.
+- **The off-topic query still scores high.** Its top standard scores ~0.67–0.68, against 0.77–0.82 for real incidents, so the gap a score threshold would have to separate is only about 0.1. On Pinecone (dense only), even its top Jira match scores 0.66. This is why the `RelevanceCheck` gate exists.
+- **Jira scores aren't comparable across backends.** Docker and Aurora report a `hybrid` score: an `alpha=0.5` blend of cosine similarity and `ts_rank_cd`, which is near zero for symptoms written in plain prose. Pinecone reports pure cosine similarity.
+- **Vector search alone can pick the wrong playbook.** The connection-slot query retrieves STD-SEC-05 rather than STD-CONN-01, which is another case for the gate.
+- **Latency includes Gemini embedding calls**, two per run. Docker's ~0.5s is mostly the embedding calls. Aurora's ~4.7s is mostly opening a new verify-full TLS connection over the internet for each search.
 
 ## Repository Structure
 
 ```text
-gemini-agentic-workflows/
-├── docker-compose.yml                 # Spins up PostgreSQL 17 with pgvector locally
-├── gemini_helper.py                   # Resilient Gemini LLM & embedding client with fallback
-├── vector_database_helper_gemini.py   # pgvector table setup (HNSW + GIN), CRUD & 4-mode search
-├── vectordb_rag_troubleshooting.py    # Multi-table Guardrailed RAG Jira + Confluence assistant
-├── vectordb_semantic_search.py        # Semantic vectorization & similarity search benchmark
-├── two_step_workflows.py              # Multi-step prompt chaining with Pydantic schemas
-├── requirements.txt                   # Pinned Python dependencies
-├── .env.example                       # Sanitized environment variable template
-└── .gitignore                         # Blocks .env, .venv, and runtime telemetry logs
+ai-agentic-workflows/
+├── vectordb_rag_troubleshooting.py   # Multi-table guardrailed RAG agent + backend dispatchers (--db-target)
+├── benchmark_rag.py                  # 3-way retrieval latency/relevance benchmark
+├── pinecone_operations_demo.py       # 7-step Pinecone CRUD lifecycle demo on a temporary sandbox index
+├── vectordb_semantic_search.py       # pgvector seeding + interactive semantic error lookup
+├── two_step_workflows.py             # Multi-step prompt chaining with Pydantic schemas
+├── helper/
+│   ├── gemini_helper.py                 # Gemini LLM + embedding client with fallback & telemetry
+│   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
+│   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
+├── docker-compose.yml                # postgres-pgvector (pg17) + dbre-toolbox (profile: tools)
+├── docker/dbre-toolbox/              # Hardened DBRE toolbox image + Aurora TLS connectivity check
+├── k8s/dbre-ops-pod.yaml             # EKS pod running the toolbox under an IRSA service account
+├── terraform/
+│   ├── modules/aurora-pgvector/      # Aurora cluster, subnet group, SG, parameter group
+│   └── environments/dev/             # Dev env: S3 remote state, assume-role, FinOps tags
+├── .github/workflows/build-dbre-toolbox.yml  # Build, smoke-test & push multi-arch toolbox image
+├── certs/global-bundle.pem           # AWS RDS global CA bundle (verify-full TLS)
+├── docs/                             # Runbooks & architecture guides
+├── requirements.txt
+└── .env.example
 ```
 
 ## Quickstart
 
-### 1. Clone & Set Up Environment
+### 1. Environment
 ```bash
-git clone https://github.com<YOUR_USERNAME>/gemini-agentic-workflows.git
-cd gemini-agentic-workflows
+git clone https://github.com/sibashish/ai-agentic-workflows.git
+cd ai-agentic-workflows
 
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
+
+cp .env.example .env   # set GEMINI_API_KEY, POSTGRES_PASSWORD, and (optionally) PINECONE_API_KEY / AURORA_* vars
 ```
 
-### 2. Configure API Key & PostgreSQL Credentials
+### 2. Run the RAG Agent Against Any Backend
 ```bash
-cp .env.example .env
-# Add your GEMINI_API_KEY and chosen POSTGRES_PASSWORD inside .env
-```
+# Local Docker pgvector (default)
+docker compose up -d postgres-pgvector
+python vectordb_rag_troubleshooting.py --db-target docker
 
-### 3. Run the Workflows & Monitor Telemetry
+# AWS Aurora (requires AURORA_DB_HOST, AURORA_SECRET_ARN and valid AWS credentials)
+python vectordb_rag_troubleshooting.py --db-target aurora
+
+# Pinecone Serverless (requires PINECONE_API_KEY)
+python vectordb_rag_troubleshooting.py --db-target pinecone
+```
+You can also set the target with the `DB_TARGET` env var instead of `--db-target`.
+
+### 3. Other Workflows
 ```bash
-# Start local PostgreSQL 17 + pgvector
-docker compose up -d
+python benchmark_rag.py             # 3-way benchmark
+python pinecone_operations_demo.py  # Pinecone lifecycle demo (creates & drops dbre-demo-sandbox)
+python vectordb_semantic_search.py  # Semantic search on local pgvector
+python two_step_workflows.py        # Prompt-chaining workflows
 
-# Option A: Run the multi-table Guardrailed RAG troubleshooting assistant
-python vectordb_rag_troubleshooting.py
-
-# Option B: Run the semantic vector search benchmark
-python vectordb_semantic_search.py
-
-# Option C: Run the interactive 2-step prompt chaining workflows
-python two_step_workflows.py
-
-# Optional: tail telemetry logs in a split terminal pane
-tail -f gemini_telemetry.log
+tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 ```
 
-## Refreshing & Updating `dba_architecture_standards` with Confluence Data
+### Environment Variables
 
-`vectordb_rag_troubleshooting.py` populates `dba_architecture_standards` idempotently when the table is empty (`COUNT(*) = 0`), storing each standard's domain category, troubleshooting content, `standard_id`, owner, and `confluence_url` inside a PostgreSQL `JSONB` metadata column.
+| Variable | Used by |
+| :--- | :--- |
+| `GEMINI_API_KEY`, `GEMINI_LOG_FILE` | All Gemini calls |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE` (or `DATABASE_URL`) | `docker` target |
+| `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, `AURORA_DB_PORT`, `AURORA_DB_NAME`, `AURORA_DB_USER`, `AURORA_SSL_ROOT_CERT`, `AWS_REGION` | `aurora` target |
+| `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION` | `pinecone` target |
+| `DB_TARGET`, `DB_CONNECT_TIMEOUT` | Default backend; Postgres connect timeout (5s) |
 
-* **Refreshing Sample Standards or Adding New Confluence URLs:** If you add new playbooks or update `confluence_url` metadata in `SAMPLE_STANDARDS`, drop `dba_architecture_standards` once so `ensure_tables_ready()` re-vectorizes and inserts the updated records on the next run:
-  ```bash
-  docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"
-  python vectordb_rag_troubleshooting.py
-  ```
-* **Inserting Individual Confluence Pages Programmatically:** You can ingest additional Confluence pages into `dba_architecture_standards` anytime using `store_vector_object()` from `vector_database_helper_gemini.py`:
-  ```python
-  from vector_database_helper_gemini import store_vector_object
+## Refreshing `dba_architecture_standards`
 
-  store_vector_object(
-      title="Aurora PostgreSQL Logical Replication Cutover Guide",
-      content="Verify wal_level=logical, monitor pg_stat_replication lag, and validate sequence sync before cutover.",
-      category="Backup and Recovery",
-      metadata={
-          "standard_id": "STD-BKP-06",
-          "owner": "Core DBRE",
-          "confluence_url": "https://internal.corp",
-      },
-      table_name="dba_architecture_standards",
-  )
-  ```
+Seeding is idempotent: it only happens when the collection is empty. After you edit `SAMPLE_STANDARDS`, drop the collection so the next run re-embeds it:
+```bash
+# Docker / Aurora
+docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"
+```
+For Pinecone, clear the namespace with `drop_pinecone_namespace("dba_architecture_standards")`.
 
-## Deploying to AWS Aurora PostgreSQL
+To ingest an individual Confluence page:
+```python
+from helper.vector_database_helper_gemini import store_vector_object
 
-To switch the `pgvector` workflows from local Docker to **Amazon Aurora PostgreSQL**:
-1. Provision an Aurora PostgreSQL cluster (`16+` or `17+`) with inbound TCP port `5432` allowed from your client IP.
-2. Update `DB_HOST`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and set `DB_SSLMODE=require` in your `.env` file.
-3. Run `python vectordb_rag_troubleshooting.py`—`init_vector_table()` automatically enables `CREATE EXTENSION IF NOT EXISTS vector;` and builds the HNSW and GIN indexes on Aurora.
+store_vector_object(
+    title="Aurora PostgreSQL Logical Replication Cutover Guide",
+    content="Verify wal_level=logical, monitor pg_stat_replication lag, and validate sequence sync before cutover.",
+    category="Backup and Recovery",
+    metadata={"standard_id": "STD-BKP-06", "owner": "Core DBRE", "confluence_url": "https://internal.corp"},
+    table_name="dba_architecture_standards",
+    db_target="docker",  # or "aurora"
+)
+```
 
+## Infrastructure
+
+### AWS Aurora PostgreSQL via Terraform (`terraform/`)
+The `aurora-pgvector` module provisions:
+- An Aurora PostgreSQL cluster (`16.15` by default) named `fde-pgvector-<env>`. The master password is managed in Secrets Manager and storage is encrypted.
+- A DB subnet group.
+- A security group that opens TCP 5432 only to `allowed_cidr_blocks`.
+- A cluster parameter group with `rds.force_ssl=1` and a 64 MB `work_mem` for vector operations.
+
+`ignore_changes` on `engine_version` stops Terraform from trying to undo AWS's automatic minor-version upgrades.
+
+The `dev` environment:
+- Keeps state in an S3 backend (with `use_lockfile`).
+- Runs as `TerraformDeployRole` through `assume_role`.
+- Applies FinOps `default_tags` (Project, Environment, CostCenter, Owner, ManagedBy) to every resource.
+- Uses a single public `db.t4g.medium` writer in the default VPC.
+
+```bash
+cd terraform/environments/dev
+terraform init -backend-config="bucket=$TF_STATE_BUCKET"
+terraform apply -var="assume_role_arn=$TF_ROLE_ARN" -var="my_ip_cidr=$MY_IP_CIDR"
+terraform output   # writer_endpoint → AURORA_DB_HOST, master_secret_arn → AURORA_SECRET_ARN
+
+# Pause compute between sessions
+aws rds stop-db-cluster  --db-cluster-identifier fde-pgvector-dev
+aws rds start-db-cluster --db-cluster-identifier fde-pgvector-dev
+```
+On first connect, `init_vector_table()` creates the `vector` extension and the indexes.
+
+### DBRE Toolbox Image (`docker/dbre-toolbox/`)
+A `python:3.12-slim-bookworm` image containing:
+- `psql`, `mysql`, AWS CLI v2 and `jq`.
+- `boto3`, `psycopg` and `pymysql`.
+- The RDS global CA bundle, with `PGSSLMODE=verify-full` set.
+
+It runs as the non-root user `dbre` (UID 1000). The default command, `db_connect_check.py`, fetches the Aurora password from Secrets Manager and reports the server version and TLS version.
+```bash
+docker compose --profile tools run --rm dbre-toolbox   # uses ~/.aws read-only; DB_HOST → postgres-pgvector
+```
+
+### CI/CD (`.github/workflows/build-dbre-toolbox.yml`)
+**Triggers:**
+- A push to `main` that touches `docker/dbre-toolbox/**`, the CA bundle or the workflow file.
+- A weekly cron (Mondays 06:00 UTC). This run uses `no-cache` so base-OS security patches get picked up.
+- Manual dispatch.
+
+**Pipeline:**
+1. Build a local test image.
+2. Smoke-test it: runs as non-root, the CLI binaries work, the CA bundle is present, and `db_connect_check.py` passes.
+3. Push a multi-arch (`amd64` + `arm64`) image to Docker Hub tagged `latest` and `sha-<commit>`.
+
+Requires the `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` secrets.
+
+### Kubernetes (`k8s/dbre-ops-pod.yaml`)
+Creates the `database-ops` namespace, an IRSA-annotated `dbre-ops-sa` service account (`DBREOpsPodRole`), and a long-running `dbre-ops-toolbox` pod. The pod has a non-root security context, CPU and memory limits, and the Aurora env vars. Substitute `${AWS_ACCOUNT_ID}`, `${AURORA_DB_HOST}` and `${AURORA_SECRET_ARN}` before applying:
+```bash
+envsubst < k8s/dbre-ops-pod.yaml | kubectl apply -f -
+kubectl exec -it -n database-ops dbre-ops-toolbox -- python3 /opt/dbre/db_connect_check.py
+```
+
+## Documentation
+
+| Guide | Topic |
+| :--- | :--- |
+| [`rag-architecture-blueprint.md`](docs/rag-architecture-blueprint.md) | RAG architecture design |
+| [`how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md) | Adapter pattern for new vector backends |
+| [`pinecone-vectordb-architecture-and-operations.md`](docs/pinecone-vectordb-architecture-and-operations.md) | Pinecone architecture & operations |
+| [`terraform-aurora-pgvector-runbook.md`](docs/terraform-aurora-pgvector-runbook.md) | End-to-end Aurora provisioning runbook |
+| [`aurora-finops-cost-management.md`](docs/aurora-finops-cost-management.md) | Aurora running/stopped/destroyed cost guidance |
+| [`aws-iam-assumerole-best-practices.md`](docs/aws-iam-assumerole-best-practices.md) | IAM role impersonation |
+| [`docker-dbre-toolbox-and-cicd.md`](docs/docker-dbre-toolbox-and-cicd.md) | Toolbox image & CI/CD pipeline |

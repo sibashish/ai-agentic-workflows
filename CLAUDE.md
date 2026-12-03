@@ -1,0 +1,53 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+Python toolkit for Gemini-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod.
+
+## Commands
+
+There is no test suite, linter config, or build step. The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
+
+```bash
+source .venv/bin/activate && pip install -r requirements.txt
+cp .env.example .env                                           # GEMINI_API_KEY, POSTGRES_*, PINECONE_*
+
+docker compose up -d postgres-pgvector        # local pgvector (container: consensus_pgvector)
+docker compose --profile tools run --rm dbre-toolbox   # optional DBRE toolbox container
+
+python vectordb_rag_troubleshooting.py --db-target docker|aurora|pinecone   # default from $DB_TARGET, else docker
+python benchmark_rag.py            # latency/top-hit comparison across all 3 backends (all must be reachable)
+python pinecone_operations_demo.py # standalone Pinecone CRUD lifecycle against a temporary sandbox index
+python vectordb_semantic_search.py
+python two_step_workflows.py
+
+tail -f gemini_telemetry.log       # all LLM/embedding telemetry goes here, not stdout
+```
+
+To re-seed the standards after editing `SAMPLE_STANDARDS`, drop the table so it is repopulated on the next run:
+`docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"`
+
+Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem`. Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`.
+
+## Architecture
+
+**`helper/gemini_helper.py`** is the single entry point for every LLM and embedding call:
+- `ask_gemini(prompt, response_schema=PydanticModel)` walks `DEFAULT_FALLBACK_MODELS` in order on any exception, with a 15s client timeout. When a schema is passed it returns a validated Pydantic instance; otherwise it returns a string.
+- `text_to_vector()` falls back across `DEFAULT_EMBEDDING_MODELS`. All stores assume **768 dimensions**.
+- Logging goes to `GEMINI_LOG_FILE` (`gemini_telemetry.log`), so stdout stays clean for the interactive CLIs.
+
+**Vector backend adapter pattern.** `vectordb_rag_troubleshooting.py` defines four dispatcher functions: `init_store`, `get_store_count`, `store_record`, `search_records`. Each one branches on `vectordb_type`:
+- `docker` / `aurora` → `helper/vector_database_helper_gemini.py`. `get_pg_connection(db_target=...)` picks the connection: an explicit `db_url`, else Aurora (Secrets Manager + verify-full TLS) when the target is `aurora`, else the `DATABASE_URL` env var, else the local `POSTGRES_*` env vars. Each "table" has HNSW cosine and GIN `to_tsvector('simple', ...)` indexes plus a JSONB `metadata` column.
+- `pinecone` → `helper/pinecone_vectordb_helper.py`. One index (`PINECONE_INDEX_NAME`), with each SQL table name mapped to a Pinecone **namespace**. Record IDs are deterministic: `jira_ref` or `standard_id` from the metadata. Pinecone only supports `dense` and `hybrid_rerank`, so the dispatcher downgrades `sparse`/`hybrid` to `dense`. Writes are eventually consistent (the code sleeps after seeding).
+- Every backend's search must return the same hit shape: `{id, title, category, content, metadata, score}`. When adding a new backend, follow `docs/how_to_add_a_new_vector_database_in_backend.md`: a new `helper/<db>_vectordb_helper.py` implementing the four contract functions, a branch in each dispatcher, a new `--db-target` choice, and a case in `verify_target_available()`.
+
+**Search modes** (`SearchMode`): `dense`, `sparse`, `hybrid` (blended by `alpha`), and `hybrid_rerank` (hybrid candidates reranked by Gemini through the `RerankedList` schema).
+
+**RAG flow** (`run_multi_table_rag`):
+1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata).
+2. A `RelevanceCheck` Pydantic gate decides three things: `is_valid_db_issue` (rejects off-topic queries), `relevant_standard_id`, and `relevant_jira_ids` (drops false-positive tickets).
+3. Synthesis cites only the IDs and URLs that passed the gate.
+
+`ensure_tables_ready()` seeds `SAMPLE_RUNBOOKS` (after asking the user) and `SAMPLE_STANDARDS` (automatically), and only when a store is empty.
