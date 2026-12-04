@@ -57,8 +57,8 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 **Search modes** (`SearchMode`): `dense`, `sparse`, `hybrid` (blended by `alpha`), and `hybrid_rerank` (hybrid candidates reranked by Gemini through the `RerankedList` schema).
 
 **RAG flow** (`run_multi_table_rag`):
-1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata).
-2. A `RelevanceCheck` Pydantic gate decides three things: `is_valid_db_issue` (rejects off-topic queries), `relevant_standard_id`, and `relevant_jira_ids` (drops false-positive tickets).
+1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and a dense top-3 search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata). `retrieve_and_gate()` does steps 1–2 without printing; the evals call it directly.
+2. A `RelevanceCheck` Pydantic gate decides three things: `is_valid_db_issue` (rejects off-topic queries), `relevant_standard_id` (at most one of the 3 candidate playbooks), and `relevant_jira_ids` (drops false-positive tickets).
 3. Synthesis cites only the IDs and URLs that passed the gate.
 
 `ensure_tables_ready()` seeds `SAMPLE_RUNBOOKS` (after asking the user) and `SAMPLE_STANDARDS` (automatically), and only when a store is empty.
