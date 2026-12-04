@@ -86,7 +86,7 @@ module "aurora_pgvector" {
       availability_zone   = "us-east-1a"
     }
     reader-1 = {
-      instance_class      = "db.t4g.medium"
+      instance_class      = "db.t4g.large"
       publicly_accessible = true
       availability_zone   = "us-east-1b"
     }
