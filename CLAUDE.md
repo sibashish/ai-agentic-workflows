@@ -4,11 +4,15 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Python toolkit for Gemini-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod.
+Python toolkit for LLM-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The gate and answer synthesis run on Gemini or Claude; embeddings always use Gemini. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod.
+
+## Keeping this file current
+
+When a change affects commands, environment variables, architecture or conventions described here, update this file in the same commit. Before committing, check that nothing here has become wrong.
 
 ## Commands
 
-There is no linter config or build step. The only tests are the LLM gate evals in `evals/` (skipped unless `RUN_EVALS=1`; they call Gemini and take several minutes):
+There is no linter config or build step. The only tests are the LLM gate evals in `evals/` (skipped unless `RUN_EVALS=1`; they call the selected LLM, about 1 minute on Claude and 2–7 minutes on Gemini, plus Gemini embeddings unless the embedding cache is warm):
 
 ```bash
 RUN_EVALS=1 pytest -s                              # RelevanceCheck gate vs evals/triage_golden.json on docker
@@ -21,7 +25,7 @@ They assert aggregate thresholds (not per-case results) and write `evals/results
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt
-cp .env.example .env                                           # GEMINI_API_KEY, POSTGRES_*, PINECONE_*
+cp .env.example .env                                           # GEMINI_API_KEY, ANTHROPIC_API_KEY, POSTGRES_*, PINECONE_*
 
 docker compose up -d postgres-pgvector        # local pgvector (container: consensus_pgvector)
 docker compose --profile tools run --rm dbre-toolbox   # optional DBRE toolbox container
