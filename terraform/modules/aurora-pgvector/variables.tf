@@ -57,10 +57,10 @@ variable "cluster_parameters" {
 }
 
 variable "instances" {
-  description = "Map of named Aurora instances (prevents count-reordering failover bugs)"
   type = map(object({
     instance_class      = string
     publicly_accessible = bool
+    availability_zone   = optional(string)
   }))
 }
 
