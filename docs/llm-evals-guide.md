@@ -408,48 +408,119 @@ RUN_EVALS=1 pytest -s -k forbidden                     # report one test (the fi
   scope_accuracy           96.00%  (min 0.95)
   retrieval_recall         100.00%
   jira_recall              100.00%  (min 0.8)
-  forbidden_jira_rate      16.67%  (max 0.1)
-  ...
-  MISS xeng-1146    valid=True retrieved=[...] shown=['DBRE-184'] expected=[] std=None
-...
-1 failed, 5 passed
+  forbidden_jira_rate      0.00%  (max 0.1)
+  no_runbook_clean_rate    100.00%  (min 0.66)
+  standard_precision       84.62%  (min 0.8)
+  standard_recall          100.00%  (min 0.7)
+  standard_attach_rate     68.42%
+  MISS para-142     valid=True retrieved=[...] shown=['DBRE-142'] expected=['DBRE-142'] std=STD-PERF-02
+  MISS bench-q1     valid=True retrieved=[...] shown=['DBRE-142'] expected=['DBRE-142'] std=STD-SEC-05
+  MISS norun-k8s    valid=False retrieved=[...] shown=[] expected=[] std=None
+6 passed in 129.09s
 ```
 
-- **Metrics table:** each value against its threshold.
-- **MISS lines:** the individual cases that went wrong. For each one, decide whether the *system* was wrong (fix it) or the *label* was wrong (fix `evals/triage_golden.json`).
-- **pytest summary:** which threshold tests passed or failed.
+Read it top to bottom:
+
+1. **Header `[docker | gemini]`:** confirms which backend and LLM provider you tested.
+2. **Pass/fail line at the bottom:** `6 passed` means every threshold held. A failure shows `FAILED test_<metric>` with the value that missed.
+3. **Each metric against its threshold** (`min` = must be at least, `max` = must be at most). Values without a threshold (`retrieval_recall`, `standard_attach_rate`) are for information.
+4. **Where a problem sits: retrieval or gate.** Compare `retrieval_recall` with `jira_recall`:
+   - `retrieval_recall` < 100%: vector search didn't return the right ticket. Fix retrieval (search mode, `top_k`, embeddings), not the prompt.
+   - `retrieval_recall` = 100% but `jira_recall` lower: retrieval found it and the gate dropped it. Fix the gate prompt.
+5. **MISS lines: one per case that went wrong.** Read them as:
+   - `valid=` the gate's in-scope decision
+   - `retrieved=` what vector search returned
+   - `shown=` the tickets that survived the gate
+   - `expected=` what the label says should be shown
+   - `std=` the playbook the gate attached
+
+   Then decide: is the **system** wrong (fix code or prompt) or the **label** wrong (fix `evals/triage_golden.json`)? Change a label only if it's wrong on its own merits, never just to make a test pass.
+6. **Repeat offenders vs one-offs.** A case that misses every run (e.g. `para-142`) is a real weakness. A case that misses in some runs (e.g. `bench-q1`) shows run-to-run variance; see Step 7.
+7. **Run time.** A run much slower than usual (Gemini: more than ~10 s per case) means models were failing and falling back. Check Step 6 before trusting the numbers.
 
 ### Step 6: Check which model actually answered
 
-Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), which changes the results. Claude lines also show `effort=` and `stop=`. Check before trusting a run:
+Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), and a different model gives different answers. Check right after the run. A run makes one gate call per case, so the last 25 successful calls are this run:
 
 ```bash
-# Which model answered each successful call (count per model)
-grep -E "(gemini|claude)_helper \| model=.* \| latency=" gemini_telemetry.log | grep -o "model=[^ ]*" | sort | uniq -c
+# Which model answered each call in the last run
+grep -E "(gemini|claude)_helper \| model=.* \| latency=" gemini_telemetry.log | tail -25 | grep -o "model=[^ ]*" | sort | uniq -c
 
-# Which models failed and fell back (ServerError = 5xx, ClientError = e.g. 429 rate limit)
-grep "Falling back" gemini_telemetry.log | grep -oE "model=[^ ]+ failed .*\(([A-Za-z]+)\)" | sed -E 's/ after [0-9]+ms//' | sort | uniq -c
+# Why models failed (ServerError = 5xx overload, ClientError = usually 429 quota / rate limit)
+grep "Falling back" gemini_telemetry.log | tail -60 | grep -oE "model=[^ ]+ failed .*\(([A-Za-z]+)\)" | sed -E 's/ after [0-9]+ms//' | sort | uniq -c
 ```
 
-The log is cumulative across runs, so to count only one run, note the time you started and filter by it (e.g. `grep "^2026-12-03 14:"`), or move the old log aside before running (`mv gemini_telemetry.log gemini_telemetry.$(date +%F-%H%M).log`).
+What to look for:
 
-If most calls fell back to `gemini-3.5-flash-lite`, note that next to the results or re-run later.
+- **All calls from the first model in the chain** (`gemini-3.8-flash` or `claude-haiku-5-5`): the run measures that model, so it's comparable with other runs on the same model.
+- **Calls from fallback models**, e.g. `22 model=gemini-3.5-flash-lite` and `3 model=gemini-3.1-flash-lite`: the run measures a mix of smaller models. Note it next to the results, and don't compare it directly with a run that had a different mix.
+- **Mostly `ClientError` failures:** usually your Gemini free-tier quota. Check limits in Google AI Studio, space out runs, or re-run later.
+
+Claude lines also show `effort=` and `stop=`; `stop=end_turn` is a normal finish. Each Claude run since 2026-12-03 was answered entirely by `claude-haiku-5-5`.
+
+To count calls by time instead (the log is cumulative across runs), filter by the start time, e.g. `grep "^2026-12-03 14:"`, or move the old log aside before a run: `mv gemini_telemetry.log gemini_telemetry.$(date +%F-%H%M).log`.
 
 ### Step 7: Compare with the baseline
 
-Each run overwrites its results file: `evals/results/latest-<target>.json` for Gemini, `latest-<target>-claude.json` for Claude. The committed version is the baseline, so git shows what changed:
+**Where the baseline is.** Each provider has one results file, and the version committed in git is the baseline:
+
+| Provider | Results file (overwritten by every run) | Baseline |
+| :--- | :--- | :--- |
+| Gemini | `evals/results/latest-<target>.json` | The committed version of that file (`git show HEAD:<file>`), also visible on GitHub |
+| Claude | `evals/results/latest-<target>-claude.json` | Same |
+
+The README and section 9 of this guide summarize the current baselines. To see how a baseline changed over time:
 
 ```bash
-git diff evals/results/latest-docker.json            # full diff, including per-case rows
-python -c "import json; print(json.dumps(json.load(open('evals/results/latest-docker.json'))['metrics'], indent=2))"
+git log --oneline -- evals/results/                                   # commits that changed a baseline
+git show <commit>:evals/results/latest-docker.json | python3 -m json.tool | head -30   # an older baseline's metrics
 ```
 
-Then either:
+**Compare this run with the baseline.** Set `F` to the file you just produced, then run the snippet. It prints the metrics side by side and every case whose decision changed (`FLIP`):
 
 ```bash
-git add evals/results/latest-docker.json && git commit -m "Update docker eval baseline"   # keep as new baseline
-git restore evals/results/latest-docker.json                                              # discard this run
+F=evals/results/latest-docker.json        # or latest-docker-claude.json
+python3 - "$F" <<'EOF'
+import json, subprocess, sys
+f = sys.argv[1]
+base = json.loads(subprocess.run(["git", "show", f"HEAD:{f}"], capture_output=True, text=True, check=True).stdout)
+new = json.load(open(f))
+print(f"{'metric':<24}{'baseline':>10}{'this run':>10}")
+for k, v in new["metrics"].items():
+    b = base["metrics"].get(k)
+    print(f"{k:<24}{b if b is None else f'{b:.1%}':>10}{v:>10.1%}{'   <- changed' if b != v else ''}")
+old = {r["id"]: r for r in base["rows"]}
+for r in new["rows"]:
+    o = old.get(r["id"], {})
+    keys = ("got_valid", "shown_jira", "attached_standard")
+    if any(o.get(k) != r[k] for k in keys):
+        print(f"FLIP {r['id']:<12} baseline: {[o.get(k) for k in keys]}  this run: {[r[k] for k in keys]}")
+EOF
 ```
+
+Example output for a Gemini run with no code changes:
+
+```
+standard_precision           91.7%     84.6%   <- changed
+standard_attach_rate         63.2%     68.4%   <- changed
+FLIP bench-q1     baseline: [True, ['DBRE-142'], None]  this run: [True, ['DBRE-142'], 'STD-SEC-05']
+```
+
+What to look for:
+
+- **Did you change anything?** If not (same code, prompt and labels), every difference is **run-to-run variance**: the LLM's own randomness plus a different fallback-model mix (Step 6). One flipped case moves most metrics by 4–8 points with 25 cases, as in the example above.
+- **If you did change something,** look at the `FLIP` lines first. They should be the cases your change was meant to affect. Flips elsewhere are side effects or noise.
+- **Trust a change only if it repeats.** Run 2–3 times; a real improvement holds in every run, while noise comes and goes.
+- `git diff "$F"` shows the full per-case difference if you need more detail.
+
+**Keep or discard the run:**
+
+```bash
+git restore "$F"                                                       # discard: the baseline stays as committed
+git add "$F" && git commit -m "Update docker eval baseline"            # keep: this run becomes the new baseline
+```
+
+Make a run the new baseline only when it reflects an intended change (new prompt, labels, model or code). Otherwise restore it, so the baseline keeps meaning "the last deliberate state".
 
 ### Step 8: Clean up
 
