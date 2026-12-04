@@ -283,6 +283,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 | System under test | `retrieve_and_gate()` in `vectordb_rag_troubleshooting.py` |
 | Golden set (25 cases, 5 groups) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
+| Baseline comparison (printed after each run) | `evals/compare_baseline.py` |
 | Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude) |
 | LLM under test | `LLM_PROVIDER=gemini` (default) or `claude`, via `helper/llm.py` |
 
@@ -462,67 +463,111 @@ To count calls by time instead (the log is cumulative across runs), filter by th
 
 ### Step 7: Compare with the baseline
 
-**Where the baseline is.** Each provider has one results file, and the version committed in git is the baseline:
+**Where the baseline is.** A *baseline* is the reference run that later runs are compared with. In this repo it isn't a separate file: it's **the version of the results file committed in git**. Every run overwrites the file on disk, so until you commit, the disk copy is "this run" and git holds "the baseline".
 
-| Provider | Results file (overwritten by every run) | Baseline |
+| Run | Results file on disk (overwritten by every run) | Baseline (committed version) |
 | :--- | :--- | :--- |
-| Gemini | `evals/results/latest-<target>.json` | The committed version of that file (`git show HEAD:<file>`), also visible on GitHub |
-| Claude | `evals/results/latest-<target>-claude.json` | Same |
+| Gemini on Docker | `evals/results/latest-docker.json` | `git show HEAD:evals/results/latest-docker.json` |
+| Claude on Docker | `evals/results/latest-docker-claude.json` | `git show HEAD:evals/results/latest-docker-claude.json` |
+| Other backends | `latest-pinecone.json`, `latest-aurora.json` (and `-claude` variants) | None until you commit the first run for that backend |
 
-The README and section 9 of this guide summarize the current baselines. To see how a baseline changed over time:
+You can also open the committed files on GitHub under `evals/results/`. The README's **Gate Evals** table and section 9 of this guide summarize the current baselines.
+
+Each baseline file records how it was produced: `timestamp`, `db_target`, `llm_provider`, `cases`, `metrics`, `thresholds`, and one row per case with the gate's decisions and the labels used.
 
 ```bash
-git log --oneline -- evals/results/                                   # commits that changed a baseline
+git status --short evals/results/                       # " M" = this run differs from the baseline (not committed yet)
+git log --oneline -- evals/results/latest-docker.json   # history: every commit that changed this baseline
 git show <commit>:evals/results/latest-docker.json | python3 -m json.tool | head -30   # an older baseline's metrics
 ```
 
-**Compare this run with the baseline.** Set `F` to the file you just produced, then run the snippet. It prints the metrics side by side and every case whose decision changed (`FLIP`):
+**Compare this run with the baseline.** This happens automatically: after the normal report, every eval run prints a **Baseline comparison** block produced by `evals/compare_baseline.py`. It shows each metric as two bars (baseline vs this run), the change in points, and the threshold status, then every case whose gate decision flipped:
+
+```
+=== Baseline comparison [docker | gemini] — this run vs HEAD (3ce050d 2026-12-03) ===
+  metric                 baseline                       this run                         change  threshold
+  scope_accuracy            96.0% ███████████████████▎     96.0% ███████████████████▎         =  ≥95% PASS
+  forbidden_jira_rate        0.0%                           0.0%                              =  ≤10% PASS
+  standard_precision        91.7% ██████████████████▍      84.6% ████████████████▉       ▼  7.1  ≥80% PASS
+  standard_attach_rate      63.2% ████████████▋            68.4% █████████████▋          ▲  5.3  info
+  ...
+
+  Case flips vs baseline: 1
+  regressed bench-q1     playbook None → STD-SEC-05
+```
+
+How to read it:
+
+- **change:** `=` unchanged; `▲`/`▼` the difference in percentage points. In a color terminal it's green when the metric got better and red when it got worse. For `forbidden_jira_rate`, lower is better, so `▼` is good.
+- **threshold:** `PASS`/`FAIL` for this run; `info` means the metric has no threshold.
+- **Case flips:** each case whose in-scope decision, shown tickets or attached playbook differs from the baseline:
+  - `fixed`: it was a miss in the baseline and is correct now.
+  - `regressed`: it was correct and is a miss now.
+  - `changed`: different, but equally right or equally wrong.
+
+  Both runs are judged against today's labels, so editing a label doesn't show up as a gate change.
+
+You can also run the tool by hand, for example to look at a run again or to compare with an older baseline:
 
 ```bash
-F=evals/results/latest-docker.json        # or latest-docker-claude.json
-python3 - "$F" <<'EOF'
-import json, subprocess, sys
-f = sys.argv[1]
-base = json.loads(subprocess.run(["git", "show", f"HEAD:{f}"], capture_output=True, text=True, check=True).stdout)
-new = json.load(open(f))
-print(f"{'metric':<24}{'baseline':>10}{'this run':>10}")
-for k, v in new["metrics"].items():
-    b = base["metrics"].get(k)
-    print(f"{k:<24}{b if b is None else f'{b:.1%}':>10}{v:>10.1%}{'   <- changed' if b != v else ''}")
-old = {r["id"]: r for r in base["rows"]}
-for r in new["rows"]:
-    o = old.get(r["id"], {})
-    keys = ("got_valid", "shown_jira", "attached_standard")
-    if any(o.get(k) != r[k] for k in keys):
-        print(f"FLIP {r['id']:<12} baseline: {[o.get(k) for k in keys]}  this run: {[r[k] for k in keys]}")
-EOF
+python evals/compare_baseline.py                                            # evals/results/latest-docker.json vs HEAD
+python evals/compare_baseline.py evals/results/latest-docker-claude.json    # the Claude results
+python evals/compare_baseline.py evals/results/latest-docker.json --against 4847b9b   # vs an older baseline commit
+NO_COLOR=1 python evals/compare_baseline.py                                 # plain text, e.g. to paste into a doc
 ```
 
-Example output for a Gemini run with no code changes:
-
-```
-standard_precision           91.7%     84.6%   <- changed
-standard_attach_rate         63.2%     68.4%   <- changed
-FLIP bench-q1     baseline: [True, ['DBRE-142'], None]  this run: [True, ['DBRE-142'], 'STD-SEC-05']
-```
+If a results file has never been committed (for example, the first run for a new backend), the block says there is nothing to compare yet; see Step 8 for setting a first baseline. For the full per-case difference, use `git diff evals/results/latest-docker.json`.
 
 What to look for:
 
 - **Did you change anything?** If not (same code, prompt and labels), every difference is **run-to-run variance**: the LLM's own randomness plus a different fallback-model mix (Step 6). One flipped case moves most metrics by 4–8 points with 25 cases, as in the example above.
-- **If you did change something,** look at the `FLIP` lines first. They should be the cases your change was meant to affect. Flips elsewhere are side effects or noise.
+- **If you did change something,** read the case flips first. They should be the cases your change was meant to affect (`fixed`). A `regressed` case elsewhere is a side effect to investigate.
 - **Trust a change only if it repeats.** Run 2–3 times; a real improvement holds in every run, while noise comes and goes.
-- `git diff "$F"` shows the full per-case difference if you need more detail.
 
-**Keep or discard the run:**
+### Step 8: Decide whether to update the baseline
+
+After each run, the results file on disk differs from the baseline. You either **discard** the run (the baseline stays) or **commit** it (it becomes the new baseline).
+
+**How to decide:**
+
+| Situation | What to do |
+| :--- | :--- |
+| Nothing changed in code, prompt, labels or model; you were re-checking | **Discard.** Differences are variance; a baseline should not move with noise. |
+| You changed the system on purpose (gate prompt, retrieval, model, effort) and want to keep the change | **Commit** the run, together with the change, in the same commit. Then the baseline always matches the code that produced it. |
+| You fixed labels in `evals/triage_golden.json` | **Re-run and commit** the new results with the label change, so the stored rows carry the new labels. |
+| The change made a metric worse but you're keeping it for a reason (e.g. lower cost) | **Commit**, and say in the commit message which metric dropped and why. The baseline records the trade-off. |
+| The run used a different model mix than usual (Step 6), e.g. mostly fallbacks | **Discard and re-run later**, unless that mix is what you mean to measure. |
+| You're experimenting and don't know yet | **Discard.** Commit only the version you settle on. |
+| First run for a new backend or provider (the comparison says nothing to compare yet) | Run 2–3 times; if the runs agree, **commit** one as the first baseline. If they disagree a lot, commit the most typical one and note the spread. |
+
+**What makes a good baseline:**
+
+- **Deliberate:** it reflects the current code, prompt and labels, not an experiment in progress.
+- **Representative:** it came from the model you intend to measure (check Step 6), not mostly from fallbacks.
+- **Stable:** a second run gives the same result or close to it. If two runs disagree by more than one or two cases, the baseline isn't stable yet; re-run before committing.
+- **Explained:** the commit message says what changed and the headline numbers, e.g. `Gate prompt v2: Claude standard_recall 75% -> 100%`.
+
+**Commands:**
 
 ```bash
-git restore "$F"                                                       # discard: the baseline stays as committed
-git add "$F" && git commit -m "Update docker eval baseline"            # keep: this run becomes the new baseline
+F=evals/results/latest-docker.json        # or latest-docker-claude.json
+
+# Discard this run (the baseline stays as committed)
+git restore "$F"
+
+# Make this run the new baseline, together with the change that produced it
+git add "$F" <changed files>
+git commit -m "Gate prompt v2: Claude standard_recall 75% -> 100%"
+git push
+
+# Go back to an earlier baseline (find the commit with git log -- "$F")
+git checkout <commit> -- "$F"
+git commit -m "Restore eval baseline from <commit>"
 ```
 
-Make a run the new baseline only when it reflects an intended change (new prompt, labels, model or code). Otherwise restore it, so the baseline keeps meaning "the last deliberate state".
+When a baseline changes, also update the results tables in the README (**Gate Evals**) and in section 9 of this guide.
 
-### Step 8: Clean up
+### Step 9: Clean up
 
 ```bash
 docker compose stop postgres-pgvector                                    # optional

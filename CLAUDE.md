@@ -17,7 +17,7 @@ RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture sti
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s          # Claude as the gate LLM (needs ANTHROPIC_API_KEY)
 ```
 
-They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
+They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt

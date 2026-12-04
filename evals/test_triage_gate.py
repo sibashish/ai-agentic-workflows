@@ -8,6 +8,8 @@ Run (makes ~75 Gemini calls against the selected backend):
     RUN_EVALS=1 pytest evals/ -s
     RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest evals/ -s
     RUN_EVALS=1 LLM_PROVIDER=claude pytest evals/ -s
+
+After the report, evals/compare_baseline.py prints this run against the committed baseline.
 """
 import json
 import os
@@ -16,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from evals.compare_baseline import print_comparison
 from helper.llm import resolve_provider
 from vectordb_rag_troubleshooting import retrieve_and_gate
 
@@ -118,7 +121,8 @@ def eval_run() -> dict:
         "rows": rows,
     }
     RESULTS_DIR.mkdir(exist_ok=True)
-    (RESULTS_DIR / f"latest-{RUN_NAME}.json").write_text(json.dumps(run, indent=2) + "\n")
+    results_path = RESULTS_DIR / f"latest-{RUN_NAME}.json"
+    results_path.write_text(json.dumps(run, indent=2) + "\n")
 
     print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER}] — {len(rows)} cases ===")
     for name, value in metrics.items():
@@ -138,6 +142,7 @@ def eval_run() -> dict:
             f"  MISS {r['id']:<12} valid={r['got_valid']} retrieved={r['retrieved_jira']} "
             f"shown={r['shown_jira']} expected={r['expected_jira']} std={r['attached_standard']}"
         )
+    print_comparison(results_path)
     return run
 
 

@@ -170,6 +170,8 @@ Results on 2026-12-03 (docker backend), before and after one gate-prompt change:
 - **\* Gemini's wrong-engine fix is probably luck, not the prompt.** The change didn't touch the Jira rule, and in both Gemini runs every gate call was answered by the fallback model `gemini-3.5-flash-lite`, because the primary models returned errors. A single case (MySQL `ERROR 1146` shown the PostgreSQL ticket DBRE-184) flips this metric between 0% and 16.7%. Repeat runs are needed before claiming a fix; the engine metadata filter on the roadmap is the structural fix.
 - **Gemini still over-attaches playbooks**, e.g. the performance playbook for a "too many clients" error.
 
+After the metrics report, each run prints a comparison with the committed baseline (`evals/compare_baseline.py`): per-metric bars, the change, threshold status, and every case that flipped. The baseline is the committed version of each results file in `evals/results/`; the guide explains when to update it.
+
 Details, the full metric list and step-by-step run instructions are in [`docs/llm-evals-guide.md`](docs/llm-evals-guide.md).
 
 ## Repository Structure
@@ -187,7 +189,7 @@ ai-agentic-workflows/
 │   ├── claude_helper.py                 # Claude LLM client (Haiku → Sonnet fallback, structured output)
 │   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
 │   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
-├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, results/)
+├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, compare_baseline.py, results/)
 ├── pytest.ini                        # Adds repo root to the import path for evals
 ├── docker-compose.yml                # postgres-pgvector (pg17) + dbre-toolbox (profile: tools)
 ├── docker/dbre-toolbox/              # Hardened DBRE toolbox image + Aurora TLS connectivity check
