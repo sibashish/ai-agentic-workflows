@@ -74,19 +74,19 @@ module "aurora_pgvector" {
     { name = "rds.force_ssl", value = "1", apply_method = "immediate" },
     { name = "work_mem", value = "131072", apply_method = "immediate" },
     { name = "statement_timeout", value = "30000", apply_method = "immediate" },
-    { name = "shared_preload_libraries", value = "pg_stat_statements", apply_method = "pending-reboot" }
+    { name = "shared_preload_libraries", value = "pg_stat_statements", apply_method = "pending-reboot" },
+    { name = "rds.logical_replication", value = "1", apply_method = "pending-reboot" }
   ]
 
 
-
-  instances = {
+   instances = {
     writer-1 = {
       instance_class      = "db.t4g.medium"
       publicly_accessible = true
       availability_zone   = "us-east-1a"
     }
     reader-1 = {
-      instance_class      = "db.t4g.large"
+      instance_class      = "db.t4g.medium"
       publicly_accessible = true
       availability_zone   = "us-east-1b"
     }
