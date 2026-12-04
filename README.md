@@ -365,6 +365,7 @@ kubectl exec -it -n database-ops dbre-ops-toolbox -- python3 /opt/dbre/db_connec
 | :--- | :--- |
 | [`rag-architecture-blueprint.md`](docs/rag-architecture-blueprint.md) | RAG architecture design |
 | [`llm-evals-guide.md`](docs/llm-evals-guide.md) | What LLM evals are, their components, and how this repo's gate eval works |
+| [`claude_code_cheatsheet.md`](docs/claude_code_cheatsheet.md) | Claude Code setup, commands, techniques, parallel work, MCP and GitHub |
 | [`how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md) | Adapter pattern for new vector backends |
 | [`pinecone-vectordb-architecture-and-operations.md`](docs/pinecone-vectordb-architecture-and-operations.md) | Pinecone architecture & operations |
 | [`terraform-aurora-pgvector-runbook.md`](docs/terraform-aurora-pgvector-runbook.md) | End-to-end Aurora provisioning runbook |
