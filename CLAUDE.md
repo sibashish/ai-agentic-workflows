@@ -21,7 +21,7 @@ RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture sti
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s          # Claude as the gate LLM (needs ANTHROPIC_API_KEY)
 ```
 
-They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports and the relative `certs/global-bundle.pem` path resolve.
+They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt
@@ -42,7 +42,7 @@ tail -f gemini_telemetry.log       # all LLM/embedding telemetry goes here, not 
 To re-seed the standards after editing `SAMPLE_STANDARDS`, drop the table so it is repopulated on the next run:
 `docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"`
 
-Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem`. Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`.
+Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem` (resolved from the repo root, override with `AURORA_SSL_ROOT_CERT`). Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`.
 
 ## Architecture
 
