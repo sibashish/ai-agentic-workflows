@@ -80,6 +80,7 @@ When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` 
 * **`gemini_helper.py`**
   - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout.
   - `text_to_vector()` uses `gemini-embedding-001` only (768 dimensions) and retries the same model on rate limits (429) and server errors, waiting 2, 5, 10 and 20 seconds. It never falls back to another embedding model, because vectors from different models can't be compared.
+  - Embeddings are cached on disk in `.cache/embeddings.sqlite3` (gitignored), keyed by model, dimensions, task type and text. Repeat eval runs and re-seeding make no embedding API calls; the Gemini free tier allows 1,000 embedding requests per day. Set `EMBEDDING_CACHE=off` to disable.
   - Pass `response_schema=` to get validated Pydantic output.
   - Model, latency and token counts are logged to `gemini_telemetry.log`.
 * **`vector_database_helper_gemini.py`**
@@ -271,6 +272,7 @@ tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 | `GEMINI_API_KEY`, `GEMINI_LOG_FILE` | All Gemini calls; the log file also receives Claude telemetry |
 | `ANTHROPIC_API_KEY`, `LLM_PROVIDER`, `CLAUDE_EFFORT` | Claude calls; default LLM provider (`gemini`); Claude effort (`low`) |
 | `RUN_EVALS`, `EVAL_DB_TARGET` | Enable the eval suite; its vector backend (`docker`) |
+| `EMBEDDING_CACHE` | Embedding cache file (`.cache/embeddings.sqlite3`), or `off` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE` (or `DATABASE_URL`) | `docker` target |
 | `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, `AURORA_DB_PORT`, `AURORA_DB_NAME`, `AURORA_DB_USER`, `AURORA_SSL_ROOT_CERT`, `AWS_REGION` | `aurora` target |
 | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION` | `pinecone` target |

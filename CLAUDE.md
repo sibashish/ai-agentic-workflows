@@ -46,7 +46,7 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 
 **`helper/gemini_helper.py`** owns embeddings, the telemetry log setup, and the Gemini LLM calls:
 - `ask_gemini(prompt, response_schema=PydanticModel)` walks `DEFAULT_FALLBACK_MODELS` in order on any exception, with a 15s client timeout. When a schema is passed it returns a validated Pydantic instance; otherwise it returns a string.
-- `text_to_vector()` uses a single embedding model (`gemini-embedding-001`) and retries it on 429/5xx (`EMBEDDING_RETRY_DELAYS`). Never add a fallback embedding model: vectors from different models aren't comparable with stored ones. All stores assume **768 dimensions**.
+- `text_to_vector()` uses a single embedding model (`gemini-embedding-001`) and retries it on 429/5xx (`EMBEDDING_RETRY_DELAYS`). Never add a fallback embedding model: vectors from different models aren't comparable with stored ones. Results are cached in `.cache/embeddings.sqlite3` (SQLite, keyed by model/dims/task_type/text; `EMBEDDING_CACHE=off` disables it), so repeat evals don't spend the 1,000/day free-tier embedding quota. All stores assume **768 dimensions**.
 - Logging goes to `GEMINI_LOG_FILE` (`gemini_telemetry.log`), so stdout stays clean for the interactive CLIs.
 
 **Vector backend adapter pattern.** `vectordb_rag_troubleshooting.py` defines four dispatcher functions: `init_store`, `get_store_count`, `store_record`, `search_records`. Each one branches on `vectordb_type`:
