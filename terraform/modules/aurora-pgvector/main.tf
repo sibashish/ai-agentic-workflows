@@ -69,6 +69,7 @@ resource "aws_rds_cluster_instance" "nodes" {
   engine              = aws_rds_cluster.this.engine
   engine_version      = aws_rds_cluster.this.engine_version
   publicly_accessible = each.value.publicly_accessible
+  availability_zone   = each.value.availability_zone
   apply_immediately   = var.environment == "dev" ? true : false
 
   lifecycle {

@@ -72,15 +72,26 @@ module "aurora_pgvector" {
 
   cluster_parameters = [
     { name = "rds.force_ssl", value = "1", apply_method = "immediate" },
-    { name = "work_mem", value = "65536", apply_method = "immediate" } # 64 MB for vector operations
+    { name = "work_mem", value = "131072", apply_method = "immediate" },
+    { name = "statement_timeout", value = "30000", apply_method = "immediate" },
+    { name = "shared_preload_libraries", value = "pg_stat_statements", apply_method = "pending-reboot" }
   ]
+
+
 
   instances = {
     writer-1 = {
       instance_class      = "db.t4g.medium"
       publicly_accessible = true
+      availability_zone   = "us-east-1a"
+    }
+    reader-1 = {
+      instance_class      = "db.t4g.medium"
+      publicly_accessible = true
+      availability_zone   = "us-east-1b"
     }
   }
+
 }
 
 output "writer_endpoint" {
@@ -90,3 +101,22 @@ output "writer_endpoint" {
 output "master_secret_arn" {
   value = module.aurora_pgvector.master_secret_arn
 }
+
+output "reader_endpoint" {
+  value = module.aurora_pgvector.reader_endpoint
+}
+
+# Optional: Dedicated Custom Endpoint targeting only reader-1
+resource "aws_rds_cluster_endpoint" "analytics_reader" {
+  cluster_identifier          = "fde-pgvector-dev"
+  cluster_endpoint_identifier = "fde-pgvector-dev-analytics"
+  custom_endpoint_type        = "READER"
+  static_members              = ["fde-pgvector-dev-reader-1"]
+
+  depends_on = [module.aurora_pgvector]
+}
+
+output "custom_reader_endpoint" {
+  value = aws_rds_cluster_endpoint.analytics_reader.endpoint
+}
+
