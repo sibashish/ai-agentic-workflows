@@ -21,6 +21,10 @@ echo $TF_STATE_BUCKET $AWS_ACCOUNT_ID $TF_ROLE_ARN $MY_IP_CIDR
 
 aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev --region us-east-1 \
   --query 'DBClusters[0].DBClusterMembers[*].{Instance:DBInstanceIdentifier,IsWriter:IsClusterWriter}' --output table
+
+aws rds describe-db-instances --region us-east-1 \
+  --query 'DBInstances[?DBClusterIdentifier==`fde-pgvector-dev`].{Instance:DBInstanceIdentifier,Size:DBInstanceClass,AZ:AvailabilityZone,Status:DBInstanceStatus}' --output table
+
 ```
 
 ---
