@@ -46,7 +46,8 @@ Update `terraform/environments/dev/main.tf` so `reader-1` uses `db.t4g.large` wh
 Apply Pass 1 (in-place modification; does not destroy `reader-1`):
 
 ```bash
-terraform apply -var="assume_role_arn=\(TF_ROLE_ARN" -var="my_ip_cidr=\)MY_IP_CIDR"
+terraform plan -var="assume_role_arn=${TF_ROLE_ARN}" -var="my_ip_cidr=${MY_IP_CIDR}"
+terraform apply -var="assume_role_arn=${TF_ROLE_ARN}" -var="my_ip_cidr=${MY_IP_CIDR}"
 ```
 
 ---
@@ -55,12 +56,12 @@ terraform apply -var="assume_role_arn=\(TF_ROLE_ARN" -var="my_ip_cidr=\)MY_IP_CI
 Once `reader-1` is `available` on `db.t4g.large`, promote it to Writer:
 
 ```bash
-aws rds failover-db-cluster \\
-  --db-cluster-identifier fde-pgvector-dev \\
-  --target-db-instance-identifier fde-pgvector-dev-reader-1 \\
+aws rds failover-db-cluster \
+  --db-cluster-identifier fde-pgvector-dev \
+  --target-db-instance-identifier fde-pgvector-dev-reader-1 \
   --region us-east-1
 
-aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev --region us-east-1 \\
+aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev --region us-east-1 \
   --query 'DBClusters[0].DBClusterMembers[*].{Instance:DBInstanceIdentifier,IsWriter:IsClusterWriter}' --output table
 ```
 
@@ -85,7 +86,8 @@ Update `terraform/environments/dev/main.tf` so both nodes use `db.t4g.large`:
 ```
 
 ```bash
-terraform apply -var="assume_role_arn=\(TF_ROLE_ARN" -var="my_ip_cidr=\)MY_IP_CIDR"
+terraform plan -var="assume_role_arn=${TF_ROLE_ARN}" -var="my_ip_cidr=${MY_IP_CIDR}"
+terraform apply -var="assume_role_arn=${TF_ROLE_ARN}" -var="my_ip_cidr=${MY_IP_CIDR}"
 ```
 
 ### FinOps Scale-Down After Verification
