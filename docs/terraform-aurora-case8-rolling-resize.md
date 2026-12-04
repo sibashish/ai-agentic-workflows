@@ -19,7 +19,7 @@ export TF_ROLE_ARN="arn:aws:iam::${AWS_ACCOUNT_ID}:role/TerraformDeployRole"
 export MY_IP_CIDR="$(curl -s https://checkip.amazonaws.com | tr -d '[:space:]')/32"
 echo $TF_STATE_BUCKET $AWS_ACCOUNT_ID $TF_ROLE_ARN $MY_IP_CIDR
 
-aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev --region us-east-1 \\
+aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev --region us-east-1 \
   --query 'DBClusters[0].DBClusterMembers[*].{Instance:DBInstanceIdentifier,IsWriter:IsClusterWriter}' --output table
 ```
 
