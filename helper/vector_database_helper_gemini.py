@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+from pathlib import Path
 from typing import Any, Literal
 import boto3
 import psycopg
@@ -12,6 +13,8 @@ from pydantic import BaseModel
 from helper.gemini_helper import ask_gemini, text_to_vector
 
 load_dotenv()
+
+DEFAULT_AURORA_CA_BUNDLE = Path(__file__).resolve().parent.parent / "certs" / "global-bundle.pem"
 
 logger = logging.getLogger("vector_db_helper")
 
@@ -58,7 +61,7 @@ def get_pg_connection(
             user=os.getenv("AURORA_DB_USER", "dba_admin"),
             password=aurora_password,
             sslmode="verify-full",
-            sslrootcert=os.getenv("AURORA_SSL_ROOT_CERT", "certs/global-bundle.pem"),
+            sslrootcert=os.getenv("AURORA_SSL_ROOT_CERT", str(DEFAULT_AURORA_CA_BUNDLE)),
             connect_timeout=int(os.getenv("DB_CONNECT_TIMEOUT", "5")),
         )
     elif os.getenv("DATABASE_URL"):
