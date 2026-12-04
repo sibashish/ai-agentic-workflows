@@ -26,7 +26,26 @@ aws rds describe-db-instances --region us-east-1 \
   --query 'DBInstances[?DBClusterIdentifier==`fde-pgvector-dev`].{Instance:DBInstanceIdentifier,Size:DBInstanceClass,AZ:AvailabilityZone,Status:DBInstanceStatus}' --output table
 
 ```
+It will show something like below
+```bash
+-------------------------------------------
+|           DescribeDBClusters            |
++----------------------------+------------+
+|          Instance          | IsWriter   |
++----------------------------+------------+
+|  fde-pgvector-dev-reader-1 |  False     |
+|  fde-pgvector-dev-writer-1 |  True      |
++----------------------------+------------+
 
+---------------------------------------------------------------------------
+|                           DescribeDBInstances                           |
++------------+-----------------------------+----------------+-------------+
+|     AZ     |          Instance           |     Size       |   Status    |
++------------+-----------------------------+----------------+-------------+
+|  us-east-1b|  fde-pgvector-dev-reader-1  |  db.t4g.large  |  available  |
+|  us-east-1a|  fde-pgvector-dev-writer-1  |  db.t4g.medium |  available  |
++------------+-----------------------------+----------------+-------------+
+```
 ---
 
 ## Step 2: Pass 1 — Scale `reader-1` to `db.t4g.large`
