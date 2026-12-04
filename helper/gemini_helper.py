@@ -39,10 +39,16 @@ DEFAULT_FALLBACK_MODELS = [
     "gemini-3.1-flash-lite",
 ]
 
+# One embedding model only: vectors from different models live in different spaces, so a query
+# embedded by a fallback model can't be compared with stored vectors. Transient errors are
+# retried on the same model instead (EMBEDDING_RETRY_DELAYS).
 DEFAULT_EMBEDDING_MODELS = [
     "gemini-embedding-001",
-    "text-embedding-004",
 ]
+
+# Seconds to wait before each retry on a rate limit (429) or server error (5xx)
+EMBEDDING_RETRY_DELAYS = (2, 5, 10, 20)
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
 DEFAULT_SYSTEM_ROLE = "You are a concise, accurate technical and analytical AI assistant."
 
@@ -140,17 +146,17 @@ def text_to_vector(
     task_type: str = "SEMANTIC_SIMILARITY",
     model: str | None = None,
 ) -> list[float]:
-    """Converts text into a numerical vector embedding with timeout and model fallback."""
+    """Converts text into a numerical vector embedding, retrying rate limits and server errors."""
     if not text or not text.strip():
         raise ValueError("Input text for vectorization cannot be empty.")
 
-    models_to_try = [model] if model else DEFAULT_EMBEDDING_MODELS
+    embedding_model = model or DEFAULT_EMBEDDING_MODELS[0]
 
-    for idx, current_model in enumerate(models_to_try):
+    for attempt in range(len(EMBEDDING_RETRY_DELAYS) + 1):
         start_time = time.perf_counter()
         try:
             response = client.models.embed_content(
-                model=current_model,
+                model=embedding_model,
                 contents=text,
                 config=types.EmbedContentConfig(
                     task_type=task_type,
@@ -161,20 +167,20 @@ def text_to_vector(
             vector = response.embeddings[0].values
 
             logger.info(
-                f"embed_model={current_model} | dims={len(vector)} | latency={elapsed_ms:.0f}ms"
+                f"embed_model={embedding_model} | dims={len(vector)} | latency={elapsed_ms:.0f}ms"
             )
             return vector
 
         except Exception as e:
             elapsed_ms = (time.perf_counter() - start_time) * 1000
-            if idx == len(models_to_try) - 1:
-                logger.error(f"All embedding models failed. Last error on {current_model}: {e}")
+            status_code = getattr(e, "code", None)
+            if status_code not in RETRYABLE_STATUS_CODES or attempt == len(EMBEDDING_RETRY_DELAYS):
+                logger.error(f"embed_model={embedding_model} failed after {attempt + 1} attempt(s): {e}")
                 raise
 
-            next_model = models_to_try[idx + 1]
+            delay = EMBEDDING_RETRY_DELAYS[attempt]
             logger.warning(
-                f"embed_model={current_model} failed after {elapsed_ms:.0f}ms "
-                f"({type(e).__name__}). Falling back to {next_model}..."
+                f"embed_model={embedding_model} failed after {elapsed_ms:.0f}ms "
+                f"({type(e).__name__} {status_code}). Retrying in {delay}s..."
             )
-            time.sleep(1)
-
+            time.sleep(delay)

@@ -79,7 +79,7 @@ When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` 
   - Logs model, latency, tokens, effort and stop reason to the same `gemini_telemetry.log`.
 * **`gemini_helper.py`**
   - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout.
-  - `text_to_vector()` tries `gemini-embedding-001` → `text-embedding-004` and returns 768-dimension vectors.
+  - `text_to_vector()` uses `gemini-embedding-001` only (768 dimensions) and retries the same model on rate limits (429) and server errors, waiting 2, 5, 10 and 20 seconds. It never falls back to another embedding model, because vectors from different models can't be compared.
   - Pass `response_schema=` to get validated Pydantic output.
   - Model, latency and token counts are logged to `gemini_telemetry.log`.
 * **`vector_database_helper_gemini.py`**

@@ -628,6 +628,7 @@ aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev         # if yo
 | `IndexError: list index out of range` | Tables empty; do Step 3 |
 | `AuthenticationError` / `Could not resolve authentication method` (Claude) | `ANTHROPIC_API_KEY` missing or wrong in `.env` |
 | `credit balance is too low` (Claude) | Add API credit in platform.claude.com → Billing |
+| `embed_model=gemini-embedding-001 ... Retrying in Ns` in the log | Gemini free-tier embedding rate limit. The helper retries automatically; if a run still fails after the retries, wait a minute and run again |
 | Connection refused on 5432 | Docker container not running; do Step 2 |
 | `ExpiredToken` / Secrets Manager errors (Aurora) | Run `awsrefresh` again |
 | Run is very slow (>15 s per case) | Primary Gemini models are failing and falling back; check Step 6 |
