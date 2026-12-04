@@ -269,6 +269,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 - **Grow the dataset from failures.** Every production bug or user complaint becomes a new case. That's how the suite gets better over time.
 - **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added. Effort level didn't change that (50–58% at `low`/`medium`/`high`); a clearer gate prompt and corrected labels did.
 - **Group your cases.** Per-group metrics (in-domain, cross-engine, off-topic) show *where* the system fails, not just that it does.
+- **Cache what doesn't change.** The eval queries are fixed, so their embeddings are too. This repo caches embeddings on disk (`.cache/embeddings.sqlite3`): after the first run, repeat runs make no embedding calls, and any difference between runs can only come from the gate. Delete `.cache/` or set `EMBEDDING_CACHE=off` to force fresh embeddings.
 - **Cost and time.** This repo's 25 cases make ~50 LLM calls and take about 7 minutes. Keep a small, fast suite for every PR and a large one for nightly or pre-release runs.
 - **Thresholds are decisions.** Set them from the baseline and the business risk. A wrong-engine runbook shown to an on-call DBA is worse than a missing one, so `forbidden_jira_rate` is strict.
 - **Never loosen a threshold to get green.** A failing eval is a finding. Fix the system, or fix a wrong label in the golden set, and say which one you did.
@@ -628,7 +629,9 @@ aws rds stop-db-cluster --db-cluster-identifier fde-pgvector-dev         # if yo
 | `IndexError: list index out of range` | Tables empty; do Step 3 |
 | `AuthenticationError` / `Could not resolve authentication method` (Claude) | `ANTHROPIC_API_KEY` missing or wrong in `.env` |
 | `credit balance is too low` (Claude) | Add API credit in platform.claude.com → Billing |
-| `embed_model=gemini-embedding-001 ... Retrying in Ns` in the log | Gemini free-tier embedding rate limit. The helper retries automatically; if a run still fails after the retries, wait a minute and run again |
+| `embed_model=gemini-embedding-001 ... Retrying in Ns` in the log | Gemini free-tier per-minute embedding limit. The helper retries automatically; if a run still fails after the retries, wait a minute and run again |
+| `429 RESOURCE_EXHAUSTED ... Embed content requests per day limit exceeded` | The free tier's 1,000 embedding requests per day are used up (each uncached eval run needs 50). Wait for the daily reset (midnight Pacific), or enable billing on the Gemini API. Once the embedding cache is filled, repeat runs need no embedding calls |
+| `429 ... GenerateRequestsPerDayPerProjectPerModel-FreeTier` | A Gemini model's free-tier daily request limit (20/day for `gemini-3.8-flash` and `gemini-3.5-flash`). The gate falls back to smaller models; see Step 6 |
 | Connection refused on 5432 | Docker container not running; do Step 2 |
 | `ExpiredToken` / Secrets Manager errors (Aurora) | Run `awsrefresh` again |
 | Run is very slow (>15 s per case) | Primary Gemini models are failing and falling back; check Step 6 |

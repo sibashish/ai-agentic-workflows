@@ -1,5 +1,8 @@
+import hashlib
+import json
 import logging
 import os
+import sqlite3
 import time
 from typing import Type, TypeVar
 from dotenv import load_dotenv
@@ -49,6 +52,13 @@ DEFAULT_EMBEDDING_MODELS = [
 # Seconds to wait before each retry on a rate limit (429) or server error (5xx)
 EMBEDDING_RETRY_DELAYS = (2, 5, 10, 20)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+
+# On-disk cache of embeddings keyed by (model, dimensions, task_type, text). Embeddings are
+# deterministic for a given key, so repeated eval runs and re-seeding cost no API calls
+# (the free tier allows 1,000 embedding requests per day). Set EMBEDDING_CACHE=off to disable.
+EMBEDDING_CACHE = os.getenv("EMBEDDING_CACHE", ".cache/embeddings.sqlite3")
+
+_cache_conn: sqlite3.Connection | None = None
 
 DEFAULT_SYSTEM_ROLE = "You are a concise, accurate technical and analytical AI assistant."
 
@@ -139,6 +149,47 @@ def print_gemini(
     )
     print(result)
 
+def _embedding_cache_key(model: str, dimensions: int, task_type: str, text: str) -> str:
+    return hashlib.sha256(f"{model}|{dimensions}|{task_type}|{text}".encode("utf-8")).hexdigest()
+
+
+def _get_cache_conn() -> sqlite3.Connection | None:
+    global _cache_conn
+    if EMBEDDING_CACHE.lower() == "off":
+        return None
+    if _cache_conn is None:
+        os.makedirs(os.path.dirname(EMBEDDING_CACHE) or ".", exist_ok=True)
+        _cache_conn = sqlite3.connect(EMBEDDING_CACHE)
+        _cache_conn.execute(
+            "CREATE TABLE IF NOT EXISTS embeddings (key TEXT PRIMARY KEY, model TEXT, dims INTEGER, vector TEXT)"
+        )
+    return _cache_conn
+
+
+def _embedding_cache_get(key: str) -> list[float] | None:
+    # Cache problems must never break embedding: log and fall through to the API
+    try:
+        conn = _get_cache_conn()
+        row = conn.execute("SELECT vector FROM embeddings WHERE key = ?", (key,)).fetchone() if conn else None
+        return json.loads(row[0]) if row else None
+    except (sqlite3.Error, OSError, ValueError) as e:
+        logger.warning(f"Embedding cache read failed ({type(e).__name__}: {e}); calling the API instead.")
+        return None
+
+
+def _embedding_cache_put(key: str, model: str, vector: list[float]) -> None:
+    try:
+        conn = _get_cache_conn()
+        if conn:
+            with conn:
+                conn.execute(
+                    "INSERT OR REPLACE INTO embeddings (key, model, dims, vector) VALUES (?, ?, ?, ?)",
+                    (key, model, len(vector), json.dumps(list(vector))),
+                )
+    except (sqlite3.Error, OSError) as e:
+        logger.warning(f"Embedding cache write failed ({type(e).__name__}: {e}).")
+
+
 # The following is for converting text to vector
 def text_to_vector(
     text: str,
@@ -146,11 +197,16 @@ def text_to_vector(
     task_type: str = "SEMANTIC_SIMILARITY",
     model: str | None = None,
 ) -> list[float]:
-    """Converts text into a numerical vector embedding, retrying rate limits and server errors."""
+    """Converts text into a numerical vector embedding (cached on disk), retrying rate limits and server errors."""
     if not text or not text.strip():
         raise ValueError("Input text for vectorization cannot be empty.")
 
     embedding_model = model or DEFAULT_EMBEDDING_MODELS[0]
+    cache_key = _embedding_cache_key(embedding_model, dimensions, task_type, text)
+    cached = _embedding_cache_get(cache_key)
+    if cached is not None:
+        logger.info(f"embed_model={embedding_model} | dims={len(cached)} | cache=hit")
+        return cached
 
     for attempt in range(len(EMBEDDING_RETRY_DELAYS) + 1):
         start_time = time.perf_counter()
@@ -169,6 +225,7 @@ def text_to_vector(
             logger.info(
                 f"embed_model={embedding_model} | dims={len(vector)} | latency={elapsed_ms:.0f}ms"
             )
+            _embedding_cache_put(cache_key, embedding_model, vector)
             return vector
 
         except Exception as e:

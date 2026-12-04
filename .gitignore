@@ -11,3 +11,6 @@ notes/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Local embedding cache (helper/gemini_helper.py)
+.cache/
