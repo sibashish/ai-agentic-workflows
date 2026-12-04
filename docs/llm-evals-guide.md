@@ -567,6 +567,31 @@ git commit -m "Restore eval baseline from <commit>"
 
 When a baseline changes, also update the results tables in the README (**Gate Evals**) and in section 9 of this guide.
 
+**Running several evals in one session.** You don't need to restore after each run. Run everything you want, then decide at the end:
+
+- The comparison always uses the committed version in git (HEAD), never the file a previous run left on disk, so an earlier run can't distort a later one.
+- Each configuration writes its own file:
+
+  | Run | Writes to | Baseline committed? |
+  | :--- | :--- | :--- |
+  | `RUN_EVALS=1 pytest -s` | `latest-docker.json` | Yes |
+  | `RUN_EVALS=1 LLM_PROVIDER=claude pytest -s` | `latest-docker-claude.json` | Yes |
+  | `RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s` | `latest-pinecone.json` | No, the first run creates it |
+  | `RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s` | `latest-aurora.json` | No, the first run creates it |
+
+- **Same configuration twice overwrites the file.** Each run is still compared correctly, but the earlier run's results are gone. To keep every run, copy the file after each one, e.g. `cp evals/results/latest-docker.json /tmp/docker-run1.json`.
+
+At the end of the session:
+
+```bash
+git status --short evals/results/     # " M" = differs from its baseline; "??" = new file with no baseline yet
+git restore evals/results/            # put every committed baseline back (discards all " M" changes)
+git clean -n evals/results/           # preview which new ("??") files would be deleted
+git clean -f evals/results/           # delete them
+```
+
+`git restore` doesn't touch new files, so use `git clean` (or `rm`) for those, or commit one as the first baseline for that backend (see the decision table above). Before running the Aurora or Pinecone evals, start Aurora (Step 2) and make sure both tables are seeded (Step 3).
+
 ### Step 9: Clean up
 
 ```bash
