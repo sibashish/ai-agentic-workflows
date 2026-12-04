@@ -224,8 +224,12 @@ def ensure_tables_ready(vectordb_type: str = "docker") -> None:
 
 def retrieve_and_gate(
     symptom: str, vectordb_type: str = "docker", llm_provider: str | None = None
-) -> tuple[list[dict], dict, RelevanceCheck]:
-    """Retrieves runbook + standard candidates and runs the RelevanceCheck gate (no printing)."""
+) -> tuple[list[dict], list[dict], RelevanceCheck]:
+    """Retrieves runbook + standard candidates and runs the RelevanceCheck gate (no printing).
+
+    Returns the top 3 standards (closest first): playbook similarity scores sit in a narrow band,
+    so the right one is often not the top hit. The gate picks at most one of them.
+    """
     runbook_hits = search_records(
         query_text=symptom,
         search_type="hybrid",
@@ -237,12 +241,13 @@ def retrieve_and_gate(
     standard_hits = search_records(
         query_text=symptom,
         search_type="dense",
-        top_k=1,
+        top_k=3,
         table_name=STANDARDS_TABLE,
         vectordb_type=vectordb_type,
     )
-    matched_standard = standard_hits[0]
-    standard_id = matched_standard["metadata"].get("standard_id", "N/A")
+    candidate_standards_text = "\n".join(
+        f"[{hit['metadata'].get('standard_id', 'N/A')}] {hit['category']} - {hit['content']}" for hit in standard_hits
+    )
 
     candidate_lines = []
     for item in runbook_hits:
@@ -254,11 +259,11 @@ def retrieve_and_gate(
 
     gate_prompt = (
         f"User Query: {symptom}\n\n"
-        f"Candidate Domain Standard: [{standard_id}] {matched_standard['category']} - {matched_standard['content']}\n\n"
+        f"Candidate Domain Standards (closest first):\n{candidate_standards_text}\n\n"
         f"Candidate Jira Runbooks:\n{candidate_jiras_text}\n\n"
         "Instructions:\n"
         "1. Set is_valid_db_issue=True ONLY if the User Query is a legitimate database, cloud infrastructure, networking, or software engineering issue. If it is unrelated (e.g., weather, sports, cooking, general trivia), set is_valid_db_issue=False.\n"
-        "2. If is_valid_db_issue=True, return the standard_id if the symptom falls within the scope the Candidate Domain Standard explicitly lists (for example lock waits, replica lag, certificate/TLS or authentication failures), even if the standard is not specific to this exact error. Return None if the standard covers a different category of problem.\n"
+        "2. If is_valid_db_issue=True, return the standard_id of the ONE candidate standard whose own text explicitly lists the symptom's category (for example lock waits, replica lag, certificate/TLS or authentication failures), even if it is not specific to this exact error. Judge by the categories each standard names, not by general relatedness: most database problems loosely relate to performance or connectivity. If no candidate names the category, return None.\n"
         "3. Return ONLY the Jira IDs from the candidates above that genuinely solve the specific database engine and symptom."
     )
 
@@ -269,7 +274,7 @@ def retrieve_and_gate(
         response_schema=RelevanceCheck,
         provider=llm_provider,
     )
-    return runbook_hits, matched_standard, gate
+    return runbook_hits, standard_hits, gate
 
 
 def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None = None) -> None:
@@ -282,21 +287,22 @@ def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None 
             print("Exiting RAG troubleshooting assistant.")
             break
 
-        runbook_hits, matched_standard, gate = retrieve_and_gate(symptom, vectordb_type=vectordb_type, llm_provider=llm_provider)
-        matched_category = matched_standard["category"]
-        standard_meta = matched_standard["metadata"]
-        standard_id = standard_meta.get("standard_id", "N/A")
-        confluence_url = standard_meta.get("confluence_url", "N/A")
-        standard_score = matched_standard["score"]
-        standard_content = matched_standard["content"]
+        runbook_hits, standard_hits, gate = retrieve_and_gate(symptom, vectordb_type=vectordb_type, llm_provider=llm_provider)
+        # Only a standard the gate picked from the retrieved candidates is used
+        matched_standard = next(
+            (hit for hit in standard_hits if hit["metadata"].get("standard_id") == gate.relevant_standard_id), None
+        )
 
         if not gate.is_valid_db_issue:
             print("\nOff-topic query detected: This assistant only handles database and cloud infrastructure troubleshooting.")
             print("-" * 65)
             continue
 
-        if gate.relevant_standard_id == standard_id:
-            print(f"\nMatched Domain Category: {matched_category} ({standard_id}) | Score: {standard_score}")
+        if matched_standard is not None:
+            standard_id = matched_standard["metadata"].get("standard_id", "N/A")
+            confluence_url = matched_standard["metadata"].get("confluence_url", "N/A")
+            standard_content = matched_standard["content"]
+            print(f"\nMatched Domain Category: {matched_standard['category']} ({standard_id}) | Score: {matched_standard['score']}")
             print(f"Confluence Playbook URL: {confluence_url}")
             standard_context = f"Internal Domain Playbook ({standard_id}) - {confluence_url}:\n{standard_content}"
         else:

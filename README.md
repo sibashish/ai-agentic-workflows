@@ -61,10 +61,10 @@ flowchart TD
 ### RAG Pipeline (`vectordb_rag_troubleshooting.py`)
 1. **Retrieve from two collections:**
    - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine` and `severity` metadata), top 3 results.
-   - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top result only.
+   - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top 3 results. Playbook similarity scores sit in a narrow band, so the right playbook is often not the top hit; the gate picks at most one.
 2. **Three-tier Pydantic gate (`RelevanceCheck`)**, on the selected LLM provider (Gemini at `temperature=0.0`; Claude at `CLAUDE_EFFORT`, since current Claude models don't accept `temperature`):
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
-   - `relevant_standard_id`: attaches the playbook when the symptom falls within the scope the playbook lists.
+   - `relevant_standard_id`: picks the one candidate playbook whose own text names the symptom's category, or none. It judges by the categories a playbook lists, not by general relatedness.
    - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
 3. **Grounded synthesis:** a Senior DBRE prompt that may cite only the standard IDs, Confluence URLs and Jira IDs that passed the gate.
 
@@ -108,7 +108,7 @@ To plug in another vector database (Qdrant, Weaviate, OpenSearch, …), see [`do
 - Aurora SSL verify failure
 - An off-topic pizza question (a negative control)
 
-Each query runs 3 times. For each backend and query, the script reports average and max latency for the combined runbook (hybrid, top 3) and standard (dense, top 1) searches, plus the top Jira and standard hit with its score. Latency includes the Gemini embedding call for each search.
+Each query runs 3 times. For each backend and query, the script reports average and max latency for the combined runbook (hybrid, top 3) and standard (dense, top 1; the RAG agent now retrieves the top 3) searches, plus the top Jira and standard hit with its score. Latency includes the Gemini embedding call for each search.
 
 ```bash
 python benchmark_rag.py   # all three backends must be reachable
@@ -152,7 +152,23 @@ RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 ```
 
-Results on 2026-12-03 (docker backend), before and after one gate-prompt change:
+**Current baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** These are the committed results files in `evals/results/`:
+
+| Metric | Threshold | Gemini Docker | Gemini Pinecone | Gemini Aurora | Claude Haiku 5.5 (all 3 backends) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Scope accuracy | ≥ 95% | 96% | 96% | 96% | 100% |
+| Jira recall | ≥ 80% | 100% | 100% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | 0% | 0% | 0% | 0% |
+| Standard precision | ≥ 80% | 88.2% | 88.2% | 82.4% | 100% |
+| Standard recall | ≥ 70% | 100% | 100% | 100% | 100% |
+| Playbook attached (info) | | 89% | 89% | 89% | 45% |
+| Tests passed | | 6 / 6 | 6 / 6 | 6 / 6 | 6 / 6 |
+
+- **Top-3 playbook retrieval.** The standards search now returns 3 candidates and the gate picks one or none. Playbook similarity scores sit in a narrow band, and the right playbook was ranked 2nd or 3rd for queries like "too many clients" and "connection slots reserved". Before this change, a Gemini run on Pinecone failed standard precision (78.6%).
+- **Gemini over-attaches.** With 3 candidates it attaches a playbook to almost every valid query, and in every run it wrongly gives the performance playbook to a pg_wal disk-space query and a playbook to a MongoDB query. Claude attaches only when the playbook's scope fits. All Gemini calls in these runs were answered by its fallback models (`gemini-3.5-flash-lite`, a few `gemini-3.1-flash-lite`).
+- **Aurora's playbook embeddings differ slightly from Docker's and Pinecone's** (same text, cosine similarity about 0.98 between copies), so near-tied playbooks rank in a different order there. That explains Gemini's lower precision on Aurora. Ticket retrieval is identical on all three backends.
+
+**History: one gate-prompt change (docker backend, top-1 playbook retrieval):**
 
 | Metric | Threshold | Gemini before | Gemini after | Claude Haiku 5.5 before | Claude Haiku 5.5 after |
 | :--- | :--- | ---: | ---: | ---: | ---: |

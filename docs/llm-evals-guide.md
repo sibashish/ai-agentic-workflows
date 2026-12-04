@@ -308,7 +308,23 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 | `standard_recall` | ≥ 70% | When a required playbook was retrieved, the gate attached it |
 | `standard_attach_rate` | info only | Share of valid queries that got any playbook |
 
-**Results (2026-12-03, docker backend, 25 cases), before and after one gate-prompt change:**
+**Current baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** These are the committed results files in `evals/results/`:
+
+| Metric | Threshold | Gemini Docker | Gemini Pinecone | Gemini Aurora | Claude Haiku 5.5 (all 3 backends) |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Scope accuracy | ≥ 95% | 96% | 96% | 96% | 100% |
+| Jira recall | ≥ 80% | 100% | 100% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | 0% | 0% | 0% | 0% |
+| Standard precision | ≥ 80% | 88.2% | 88.2% | 82.4% | 100% |
+| Standard recall | ≥ 70% | 100% | 100% | 100% | 100% |
+| Playbook attached (info) | | 89% | 89% | 89% | 45% |
+| Tests passed | | 6 / 6 | 6 / 6 | 6 / 6 | 6 / 6 |
+
+- **Top-3 playbook retrieval.** The standards search now returns 3 candidates and the gate picks one or none. Playbook similarity scores sit in a narrow band, and the right playbook was ranked 2nd or 3rd for queries like "too many clients" and "connection slots reserved". Before this change, a Gemini run on Pinecone failed standard precision (78.6%).
+- **Gemini over-attaches.** With 3 candidates it attaches a playbook to almost every valid query, and in every run it wrongly gives the performance playbook to a pg_wal disk-space query and a playbook to a MongoDB query. Claude attaches only when the playbook's scope fits. All Gemini calls in these runs were answered by its fallback models (`gemini-3.5-flash-lite`, a few `gemini-3.1-flash-lite`).
+- **Aurora's playbook embeddings differ slightly from Docker's and Pinecone's** (same text, cosine similarity about 0.98 between copies), so near-tied playbooks rank in a different order there. That explains Gemini's lower precision on Aurora. Ticket retrieval is identical on all three backends.
+
+**History: results before and after one gate-prompt change (docker backend, top-1 playbook retrieval):**
 
 | Metric | Threshold | Gemini before | Gemini after | Claude Haiku 5.5 before | Claude Haiku 5.5 after |
 | :--- | :--- | ---: | ---: | ---: | ---: |
@@ -329,6 +345,8 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 The labels distinguish `required_standards` (the playbook's own text names the symptom's category, so the gate must attach it; this drives standard recall) from `acceptable_standards` (also harmless to attach; this drives standard precision). An earlier version had only one list, which made recall count loosely related playbooks as mandatory.
 
 **Next steps:**
+- Stop Gemini over-attaching playbooks with 3 candidates (pg_wal and MongoDB cases), then compare with these baselines.
+- Re-seed Aurora's playbooks so its embeddings match Docker and Pinecone.
 - Add an engine metadata filter and re-run to get a before/after number.
 - Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
 - Grow the set to about 50 cases.
@@ -469,7 +487,8 @@ To count calls by time instead (the log is cumulative across runs), filter by th
 | :--- | :--- | :--- |
 | Gemini on Docker | `evals/results/latest-docker.json` | `git show HEAD:evals/results/latest-docker.json` |
 | Claude on Docker | `evals/results/latest-docker-claude.json` | `git show HEAD:evals/results/latest-docker-claude.json` |
-| Other backends | `latest-pinecone.json`, `latest-aurora.json` (and `-claude` variants) | None until you commit the first run for that backend |
+| Gemini / Claude on Pinecone | `latest-pinecone.json` / `latest-pinecone-claude.json` | `git show HEAD:<file>` |
+| Gemini / Claude on Aurora | `latest-aurora.json` / `latest-aurora-claude.json` | `git show HEAD:<file>` |
 
 You can also open the committed files on GitHub under `evals/results/`. The README's **Gate Evals** table and section 9 of this guide summarize the current baselines.
 
@@ -576,8 +595,9 @@ When a baseline changes, also update the results tables in the README (**Gate Ev
   | :--- | :--- | :--- |
   | `RUN_EVALS=1 pytest -s` | `latest-docker.json` | Yes |
   | `RUN_EVALS=1 LLM_PROVIDER=claude pytest -s` | `latest-docker-claude.json` | Yes |
-  | `RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s` | `latest-pinecone.json` | No, the first run creates it |
-  | `RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s` | `latest-aurora.json` | No, the first run creates it |
+  | `RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s` | `latest-pinecone.json` | Yes |
+  | `RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s` | `latest-aurora.json` | Yes |
+  | Add `LLM_PROVIDER=claude` to any of these | `latest-<target>-claude.json` | Yes, for all three backends |
 
 - **Same configuration twice overwrites the file.** Each run is still compared correctly, but the earlier run's results are gone. To keep every run, copy the file after each one, e.g. `cp evals/results/latest-docker.json /tmp/docker-run1.json`.
 

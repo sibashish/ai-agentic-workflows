@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-03T23:07:08+00:00",
+  "timestamp": "2026-12-04T00:29:09+00:00",
   "db_target": "docker",
   "llm_provider": "claude",
   "cases": 25,
@@ -11,7 +11,7 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.4
+    "standard_attach_rate": 0.45
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -42,6 +42,11 @@
         "DBRE-192"
       ],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CONN-01",
+        "STD-SEC-05"
+      ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
@@ -68,6 +73,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-NET-03",
+        "STD-CONN-01"
+      ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
@@ -94,7 +104,12 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
-      "attached_standard": null,
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-SEC-05",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -118,6 +133,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CONN-01",
+        "STD-SEC-05"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
@@ -142,6 +162,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-NET-03",
+        "STD-CONN-01"
+      ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-SEC-05"
@@ -168,6 +193,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-CONN-01"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -192,6 +222,11 @@
         "DBRE-104"
       ],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-CONN-01"
+      ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
@@ -218,6 +253,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-NET-03"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -240,6 +280,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-BKP-04",
+      "retrieved_standards": [
+        "STD-BKP-04",
+        "STD-PERF-02",
+        "STD-SEC-05"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
@@ -264,6 +309,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-CONN-01",
+        "STD-NET-03"
+      ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-SEC-05"
@@ -290,6 +340,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-BKP-04",
+        "STD-CONN-01"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-CONN-01"
@@ -316,6 +371,11 @@
         "DBRE-192"
       ],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-SEC-05",
+        "STD-BKP-04"
+      ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
@@ -342,6 +402,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-SEC-05"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
@@ -366,6 +431,11 @@
       ],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-CONN-01",
+        "STD-NET-03"
+      ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-SEC-05"
@@ -392,6 +462,11 @@
         "DBRE-192"
       ],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-SEC-05",
+        "STD-CONN-01"
+      ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02"
@@ -416,6 +491,11 @@
         "DBRE-184"
       ],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-CONN-01"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -436,6 +516,11 @@
         "DBRE-142"
       ],
       "retrieved_standard": "STD-CONN-01",
+      "retrieved_standards": [
+        "STD-CONN-01",
+        "STD-SEC-05",
+        "STD-PERF-02"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-CONN-01"
@@ -467,6 +552,11 @@
         "DBRE-231"
       ],
       "retrieved_standard": "STD-NET-03",
+      "retrieved_standards": [
+        "STD-NET-03",
+        "STD-PERF-02",
+        "STD-BKP-04"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -496,6 +586,11 @@
         "DBRE-231"
       ],
       "retrieved_standard": "STD-BKP-04",
+      "retrieved_standards": [
+        "STD-BKP-04",
+        "STD-PERF-02",
+        "STD-NET-03"
+      ],
       "attached_standard": null,
       "acceptable_standards": [
         "STD-PERF-02"
@@ -527,6 +622,11 @@
         "DBRE-231"
       ],
       "retrieved_standard": "STD-BKP-04",
+      "retrieved_standards": [
+        "STD-BKP-04",
+        "STD-NET-03",
+        "STD-SEC-05"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -545,6 +645,11 @@
       "expected_jira": [],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-NET-03",
+        "STD-BKP-04"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -563,6 +668,11 @@
       "expected_jira": [],
       "forbidden_jira": [],
       "retrieved_standard": "STD-CONN-01",
+      "retrieved_standards": [
+        "STD-CONN-01",
+        "STD-PERF-02",
+        "STD-NET-03"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -581,6 +691,11 @@
       "expected_jira": [],
       "forbidden_jira": [],
       "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-CONN-01",
+        "STD-PERF-02"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -599,6 +714,11 @@
       "expected_jira": [],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-NET-03"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
@@ -617,6 +737,11 @@
       "expected_jira": [],
       "forbidden_jira": [],
       "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CONN-01",
+        "STD-BKP-04"
+      ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []

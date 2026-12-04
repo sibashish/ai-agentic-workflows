@@ -32,11 +32,11 @@ Measured latency and scores for all three backends are in [`benchmark-results-20
      * sparse = keyword ranking (`ts_rank_cd(..., plainto_tsquery('simple', query))`, GIN).
 
      Pinecone has no sparse index, so the dispatcher runs this lookup as `dense`.
-   * **`dba_architecture_standards`: dense search (`search_type="dense"`, `top_k=1`).** Matches broad operational symptoms to the closest internal Confluence playbook.
+   * **`dba_architecture_standards`: dense search (`search_type="dense"`, `top_k=3`).** Returns the 3 closest internal Confluence playbooks as candidates. With only a few broad playbooks, similarity scores sit in a narrow band (about 0.65–0.82), and the right playbook was often ranked 2nd or 3rd, so the gate chooses among the top 3 instead of accepting or rejecting only the top hit.
    * **Known limitation:** `plainto_tsquery` requires *every* query token to match. Full error messages almost never match every token, so the sparse score is usually 0 and the hybrid score is exactly half the dense score. In the 2026-12-03 benchmark this happened on all 5 queries. Switching to OR-joined tokens is on the roadmap (see Pattern C).
 6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Steps 5 and 6 live in `retrieve_and_gate()`, which the eval suite also calls directly. It passes the symptom and raw candidates to `ask_llm()` **before printing any matches to stdout**. `ask_llm()` routes to `ask_gemini()` (`temperature=0.0`) or `ask_claude()` (Haiku 5.5 → Sonnet 5.5; `temperature` is ignored and `CLAUDE_EFFORT` sets thinking depth). The gate enforces three rules:
    * Reject off-topic queries (`is_valid_db_issue`).
-   * Verify whether the matched domain standard truly applies (`relevant_standard_id`).
+   * Pick at most one of the candidate standards (`relevant_standard_id`): the one whose own text names the symptom's category, judged by the categories it lists rather than by general relatedness.
    * Filter out false-positive Jira tickets (`relevant_jira_ids`), printing `No relevant Jira IDs found.` when none pass.
 7. **Grounded Context Augmentation & Cited Synthesis (RAG Steps 2 & 3 — Augment & Generate):** Combines the symptom with only the gate-approved playbook (with its Confluence URL) and the verified Jira runbooks. `print_llm()` on the same provider (`temperature=0.1` on Gemini) then generates a step-by-step troubleshooting plan and prints it once complete. The response is not streamed.
 8. **File Telemetry Logging:** Every Gemini and Claude call logs to `gemini_telemetry.log`, not stdout:
@@ -229,7 +229,7 @@ def store_vector_object(
 ```
 
 ### Pattern C: Hybrid Retrieval + Three-Tier Pydantic Gate (Post-Gate-Only Output)
-Runs hybrid search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=1`) on `dba_architecture_standards` through the dispatcher. Only candidates verified by `RelevanceCheck` are displayed. Retrieval and the gate are in `retrieve_and_gate()`; the printing is in `run_multi_table_rag()`.
+Runs hybrid search (`top_k=3`) on `dba_runbooks` and dense search (`top_k=3`) on `dba_architecture_standards` through the dispatcher. Only candidates verified by `RelevanceCheck` are displayed. Retrieval and the gate are in `retrieve_and_gate()`; the printing is in `run_multi_table_rag()`.
 
 ```python
 # retrieve_and_gate(symptom, vectordb_type, llm_provider)
@@ -244,7 +244,7 @@ runbook_hits = search_records(
 standard_hits = search_records(
     query_text=symptom,
     search_type="dense",
-    top_k=1,
+    top_k=3,
     table_name=STANDARDS_TABLE,
     vectordb_type=vectordb_type,
 )

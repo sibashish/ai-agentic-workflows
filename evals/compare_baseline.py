@@ -70,12 +70,13 @@ def load_baseline(results_path: Path, rev: str) -> tuple[dict | None, str]:
 def is_miss(row: dict) -> bool:
     """Same per-case miss rule as the MISS lines in test_triage_gate.py."""
     required = row.get("required_standards", [])
+    retrieved = row.get("retrieved_standards") or [row["retrieved_standard"]]
     return bool(
         row["expect_valid"] != row["got_valid"]
         or not set(row["expected_jira"]) <= set(row["shown_jira"])
         or set(row["forbidden_jira"]) & set(row["shown_jira"])
         or (row["attached_standard"] and row["attached_standard"] not in row["acceptable_standards"])
-        or (row["got_valid"] and row["retrieved_standard"] in required and not row["attached_standard"])
+        or (row["got_valid"] and set(retrieved) & set(required) and row["attached_standard"] not in required)
     )
 
 

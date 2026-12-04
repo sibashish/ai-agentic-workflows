@@ -48,6 +48,11 @@ def _rate(hits: int, total: int) -> float:
     return round(hits / total, 4) if total else 1.0
 
 
+def _retrieved_standards(row: dict) -> list[str]:
+    """Standard candidates shown to the gate (results saved before top-3 retrieval only have one)."""
+    return row.get("retrieved_standards") or [row["retrieved_standard"]]
+
+
 def compute_metrics(rows: list[dict]) -> dict:
     """Aggregates per-case rows into gate metrics (also usable on saved results JSON)."""
     valid_rows = [r for r in rows if r["expect_valid"] and r["got_valid"]]
@@ -56,7 +61,7 @@ def compute_metrics(rows: list[dict]) -> dict:
     no_runbook_rows = [r for r in rows if r["group"] == "no_runbook"]
     standard_rows = [r for r in valid_rows if r["attached_standard"]]
     # Cases where retrieval found a playbook whose stated scope covers the symptom, so the gate must attach it
-    required_rows = [r for r in valid_rows if r["retrieved_standard"] in r["required_standards"]]
+    required_rows = [r for r in valid_rows if set(_retrieved_standards(r)) & set(r["required_standards"])]
 
     metrics = {
         "scope_accuracy": _rate(sum(r["expect_valid"] == r["got_valid"] for r in rows), len(rows)),
@@ -74,7 +79,7 @@ def compute_metrics(rows: list[dict]) -> dict:
             sum(r["attached_standard"] in r["acceptable_standards"] for r in standard_rows), len(standard_rows)
         ),
         "standard_recall": _rate(
-            sum(r["attached_standard"] == r["retrieved_standard"] for r in required_rows), len(required_rows)
+            sum(r["attached_standard"] in r["required_standards"] for r in required_rows), len(required_rows)
         ),
         "standard_attach_rate": _rate(len(standard_rows), len(valid_rows)),
     }
@@ -86,12 +91,13 @@ def eval_run() -> dict:
     cases = json.loads(GOLDEN_FILE.read_text())
     rows = []
     for case in cases:
-        runbook_hits, matched_standard, gate = retrieve_and_gate(case["query"], vectordb_type=DB_TARGET, llm_provider=LLM_PROVIDER)
+        runbook_hits, standard_hits, gate = retrieve_and_gate(case["query"], vectordb_type=DB_TARGET, llm_provider=LLM_PROVIDER)
         retrieved = [h["metadata"].get("jira_ref") for h in runbook_hits]
         # Mirror run_multi_table_rag: only gate-approved IDs that were actually retrieved are shown.
         shown = [j for j in gate.relevant_jira_ids if j in retrieved]
-        standard_id = matched_standard["metadata"].get("standard_id")
-        attached_standard = gate.relevant_standard_id if gate.relevant_standard_id == standard_id else None
+        retrieved_standards = [h["metadata"].get("standard_id") for h in standard_hits]
+        # Mirror run_multi_table_rag: only a gate-picked standard that was actually retrieved is attached.
+        attached_standard = gate.relevant_standard_id if gate.relevant_standard_id in retrieved_standards else None
         rows.append(
             {
                 "id": case["id"],
@@ -102,7 +108,8 @@ def eval_run() -> dict:
                 "shown_jira": shown,
                 "expected_jira": case["expected_jira"],
                 "forbidden_jira": case["forbidden_jira"],
-                "retrieved_standard": standard_id,
+                "retrieved_standard": retrieved_standards[0],
+                "retrieved_standards": retrieved_standards,
                 "attached_standard": attached_standard,
                 "acceptable_standards": case["acceptable_standards"],
                 "required_standards": case["required_standards"],
@@ -135,7 +142,7 @@ def eval_run() -> dict:
         or not set(r["expected_jira"]) <= set(r["shown_jira"])
         or set(r["forbidden_jira"]) & set(r["shown_jira"])
         or (r["attached_standard"] and r["attached_standard"] not in r["acceptable_standards"])
-        or (r["got_valid"] and r["retrieved_standard"] in r["required_standards"] and not r["attached_standard"])
+        or (r["got_valid"] and set(_retrieved_standards(r)) & set(r["required_standards"]) and r["attached_standard"] not in r["required_standards"])
     ]
     for r in misses:
         print(
