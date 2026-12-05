@@ -53,6 +53,10 @@ DEFAULT_EMBEDDING_MODELS = [
 EMBEDDING_RETRY_DELAYS = (2, 5, 10, 20)
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
+# Same idea for a pinned LLM (GEMINI_MODEL): its free tier allows ~15 requests/minute and the API
+# asks for ~30s waits, so these add up to ~37s before giving up
+PINNED_MODEL_RETRY_DELAYS = (2, 5, 10, 20)
+
 # On-disk cache of embeddings keyed by (model, dimensions, task_type, text). Embeddings are
 # deterministic for a given key, so repeated eval runs and re-seeding cost no API calls
 # (the free tier allows 1,000 embedding requests per day). Set EMBEDDING_CACHE=off to disable.
@@ -98,42 +102,57 @@ def ask_gemini(
         config_kwargs["response_mime_type"] = "application/json"
         config_kwargs["response_schema"] = response_schema
 
+    # A pinned model has nothing to fall back to, so rate limits and server errors retry it instead
+    retry_delays = PINNED_MODEL_RETRY_DELAYS if pinned_model else ()
+
     for idx, current_model in enumerate(models_to_try):
-        start_time = time.perf_counter()
-        try:
-            response = client.models.generate_content(
-                model=current_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(**config_kwargs),
-            )
-            elapsed_ms = (time.perf_counter() - start_time) * 1000
+        for attempt in range(len(retry_delays) + 1):
+            start_time = time.perf_counter()
+            try:
+                response = client.models.generate_content(
+                    model=current_model,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(**config_kwargs),
+                )
+                elapsed_ms = (time.perf_counter() - start_time) * 1000
 
-            usage = getattr(response, "usage_metadata", None)
-            in_tokens = getattr(usage, "prompt_token_count", "N/A")
-            out_tokens = getattr(usage, "candidates_token_count", "N/A")
+                usage = getattr(response, "usage_metadata", None)
+                in_tokens = getattr(usage, "prompt_token_count", "N/A")
+                out_tokens = getattr(usage, "candidates_token_count", "N/A")
 
-            logger.info(
-                f"model={current_model} | latency={elapsed_ms:.0f}ms | "
-                f"tokens_in={in_tokens} | tokens_out={out_tokens}"
-            )
+                logger.info(
+                    f"model={current_model} | latency={elapsed_ms:.0f}ms | "
+                    f"tokens_in={in_tokens} | tokens_out={out_tokens}"
+                )
 
-            if response_schema is not None:
-                return response_schema.model_validate_json(response.text)
+                if response_schema is not None:
+                    return response_schema.model_validate_json(response.text)
 
-            return response.text
+                return response.text
 
-        except Exception as e:
-            elapsed_ms = (time.perf_counter() - start_time) * 1000
-            if idx == len(models_to_try) - 1:
-                logger.error(f"All fallback models failed. Last error on {current_model}: {e}")
-                raise
+            except Exception as e:
+                elapsed_ms = (time.perf_counter() - start_time) * 1000
+                status_code = getattr(e, "code", None)
+                if status_code in RETRYABLE_STATUS_CODES and attempt < len(retry_delays):
+                    delay = retry_delays[attempt]
+                    logger.warning(
+                        f"model={current_model} failed after {elapsed_ms:.0f}ms "
+                        f"({type(e).__name__} {status_code}). Retrying same model in {delay}s..."
+                    )
+                    time.sleep(delay)
+                    continue
 
-            next_model = models_to_try[idx + 1]
-            logger.warning(
-                f"model={current_model} failed after {elapsed_ms:.0f}ms "
-                f"({type(e).__name__}). Falling back to {next_model}..."
-            )
-            time.sleep(1)
+                if idx == len(models_to_try) - 1:
+                    logger.error(f"All fallback models failed. Last error on {current_model}: {e}")
+                    raise
+
+                next_model = models_to_try[idx + 1]
+                logger.warning(
+                    f"model={current_model} failed after {elapsed_ms:.0f}ms "
+                    f"({type(e).__name__}). Falling back to {next_model}..."
+                )
+                time.sleep(1)
+                break
 
 
 def print_gemini(

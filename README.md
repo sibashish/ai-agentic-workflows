@@ -78,7 +78,7 @@ When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` 
   - `temperature` is accepted but ignored; `CLAUDE_EFFORT` (`low`…`max`, default `low`) controls thinking depth and cost.
   - Logs model, latency, tokens, effort and stop reason to the same `gemini_telemetry.log`.
 * **`gemini_helper.py`**
-  - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout. Set `GEMINI_MODEL` to pin one model with no fallback (the eval suite pins `gemini-3.5-flash-lite`).
+  - `ask_gemini()` tries text models in order: `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`. Each call has a 15-second timeout. Set `GEMINI_MODEL` to pin one model with no fallback (the eval suite pins `gemini-3.5-flash-lite`); a pinned model retries itself on rate limits and server errors (waits of 2, 5, 10 and 20 seconds), since the free tier allows about 15 requests a minute.
   - `text_to_vector()` uses `gemini-embedding-001` only (768 dimensions) and retries the same model on rate limits (429) and server errors, waiting 2, 5, 10 and 20 seconds. It never falls back to another embedding model, because vectors from different models can't be compared.
   - Embeddings are cached on disk in `.cache/embeddings.sqlite3` (gitignored), keyed by model, dimensions, task type and text. Repeat eval runs and re-seeding make no embedding API calls; the Gemini free tier allows 1,000 embedding requests per day. Set `EMBEDDING_CACHE=off` to disable.
   - Pass `response_schema=` to get validated Pydantic output.

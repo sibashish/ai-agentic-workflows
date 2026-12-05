@@ -461,7 +461,7 @@ Read it top to bottom:
 
 ### Step 6: Check which model actually answered
 
-Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), and a different model gives different answers. The eval pins Gemini to one model (`GEMINI_MODEL`, recorded as `llm_model` in the results), so a Gemini rate limit now fails the run instead of switching models; Claude is not pinned. Check right after the run. A run makes one gate call per case, so the last 25 successful calls are this run:
+Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), and a different model gives different answers. The eval pins Gemini to one model (`GEMINI_MODEL`, recorded as `llm_model` in the results), so a Gemini rate limit is retried on the same model (waits of 2, 5, 10 and 20 seconds; the free tier allows about 15 requests a minute) and only fails the run if it persists, instead of switching models; Claude is not pinned. Check right after the run. A run makes one gate call per case, so the last 25 successful calls are this run:
 
 ```bash
 # Which model answered each call in the last run
