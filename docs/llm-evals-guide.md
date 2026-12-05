@@ -264,7 +264,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 ## 8. Practical points
 
 - **Non-determinism.** Use `temperature=0.0` for gates and judges, but expect variance anyway. Assert aggregate thresholds, not per-case results. For important decisions, run the suite 3 times and compare the spread.
-- **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain means a run can silently switch to `gemini-3.5-flash-lite`; check `gemini_telemetry.log` before trusting a baseline.
+- **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain used to let a run silently switch models when a rate limit hit: on 2026-12-04, two Docker/Pinecone runs were half answered by `gemini-3.5-flash` instead of `gemini-3.5-flash-lite`, and their playbook attach rate dropped to 50% and 74% (vs 84–90% on flash-lite). That looked like LLM randomness but was a model switch. The eval now pins `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and records it as `llm_model` in the results.
 - **Don't overfit to the golden set.** If you tune the prompt until every case passes, the eval stops measuring generalization. Keep a held-out set you look at rarely.
 - **Grow the dataset from failures.** Every production bug or user complaint becomes a new case. That's how the suite gets better over time.
 - **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added. Effort level didn't change that (50–58% at `low`/`medium`/`high`); a clearer gate prompt and corrected labels did.
@@ -408,7 +408,8 @@ python vectordb_rag_troubleshooting.py --db-target docker     # or aurora / pine
 ### Step 4: Run the eval
 
 ```bash
-RUN_EVALS=1 pytest -s                                  # docker + Gemini, all 25 cases (~1–7 min, depends on Gemini fallbacks)
+RUN_EVALS=1 pytest -s                                  # docker + Gemini (pinned to gemini-3.5-flash-lite), ~2–3 min
+RUN_EVALS=1 GEMINI_MODEL=gemini-3.5-flash pytest -s    # measure a different Gemini model (keep its results apart from the baseline)
 RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s          # Pinecone
 RUN_EVALS=1 EVAL_DB_TARGET=aurora pytest -s            # Aurora
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s              # Claude as the gate LLM (~1 min, < $0.01 on Haiku)
@@ -460,7 +461,7 @@ Read it top to bottom:
 
 ### Step 6: Check which model actually answered
 
-Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), and a different model gives different answers. Check right after the run. A run makes one gate call per case, so the last 25 successful calls are this run:
+Both wrappers silently fall back to other models on errors (Gemini to smaller models, Claude from Haiku to Sonnet), and a different model gives different answers. The eval pins Gemini to one model (`GEMINI_MODEL`, recorded as `llm_model` in the results), so a Gemini rate limit now fails the run instead of switching models; Claude is not pinned. Check right after the run. A run makes one gate call per case, so the last 25 successful calls are this run:
 
 ```bash
 # Which model answered each call in the last run
