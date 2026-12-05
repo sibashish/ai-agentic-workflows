@@ -24,36 +24,95 @@ Each one catches a failure the other two miss. A perfect answer-relevance score 
 
 ## 1. Parameters per function
 
-| Metric | Inputs | Judged unit | Output |
+Every judge call has three kinds of parameters: the **metric inputs** (what is judged), the **judge settings** (who judges and how), and the **outputs**. Section 1.1 and 1.2 cover the first and last, 1.3 the middle one.
+
+### 1.1 Inputs, per function
+
+**Context relevance**: is a retrieved chunk useful for the query?
+
+| Parameter | Type | Required | Meaning |
 | :--- | :--- | :--- | :--- |
-| Context relevance | `query`, `context` (one chunk) | Each chunk, then averaged | score 0-1 plus reasoning |
-| Groundedness | `contexts` (all chunks joined), `answer` | Each claim or sentence in the answer, then averaged | score 0-1 plus reasoning and unsupported claims |
-| Answer relevance | `query`, `answer` | The whole answer | score 0-1 plus reasoning |
+| `query` | str | yes | The question sent to the retriever. If you rewrite queries, use the rewritten one |
+| `context` | str | yes | The text of **one** chunk. Call the judge once per chunk |
+| `criteria` | str | no | Extra rubric, such as "only count chunks about the same database engine" |
+| aggregation | code | yes | How per-chunk scores combine: mean, min, or precision@k. This is your code, not the judge's |
+
+**Groundedness**: is every claim in the answer supported by the context?
+
+| Parameter | Type | Required | Meaning |
+| :--- | :--- | :--- | :--- |
+| `contexts` | list[str] | yes | Exactly the chunks the generator saw, after any gate. Judging against other chunks gives false results |
+| `answer` | str | yes | The generated answer |
+| `allowed_ids` | list[str] | no | IDs and URLs the answer may cite, for a citation check (this repo's Jira IDs and Confluence URLs) |
+| granularity | claim or sentence | yes | Split the answer into claims and judge each one. Judging the whole answer in one shot is less reliable |
+
+**Answer relevance**: does the answer address the question?
+
+| Parameter | Type | Required | Meaning |
+| :--- | :--- | :--- | :--- |
+| `query` | str | yes | The user's original question |
+| `answer` | str | yes | The generated answer |
+| `criteria` | str | no | Extra rubric, such as "a runbook step counts as an answer" |
+
+Answer relevance deliberately gets **no contexts**. That keeps it independent of retrieval, so it can't be fooled by a faithful answer to the wrong question.
 
 Capture `query`, `contexts` (after any gate or filter) and `answer` for every request, and you can compute all three.
 
-**Judge settings (the same for all three functions).** These are not part of the metric, but every function needs them:
+### 1.2 Outputs, per function
+
+All three should return the same envelope, so results can be stored and compared in one table.
+
+| Field | Type | Meaning |
+| :--- | :--- | :--- |
+| `reasoning` | str | The judge's chain of thought. Put it **before** the score in the schema, so the score follows from it |
+| `score` | float 0-1 | The judge's raw 0-3 (or yes/no) rating, normalized in code |
+| `details` | list | Per-item results, which differ by metric (table below) |
+| `passed` | bool | Computed **in code** from your threshold. Never ask the judge to decide pass or fail |
+| `judge` | object | Provider, model, temperature or effort, and prompt version, so every score is traceable |
+| `latency_ms`, `tokens` | numbers | For cost and speed comparisons across judges |
+
+| Metric | `details` holds |
+| :--- | :--- |
+| Context relevance | One entry per chunk: chunk ID, score, one-line reason. Aggregate score is the mean (or min) of these |
+| Groundedness | One entry per claim: claim text, `supported` bool, the supporting quote or `null`. Plus `unsupported_claims` and a citation check against `allowed_ids` |
+| Answer relevance | Which parts of the question the answer covered and which it missed |
+
+```python
+class JudgeResult(BaseModel):
+    reasoning: str            # first, so the model reasons before it scores
+    score: float              # 0-1
+    details: list[dict] = []  # per chunk or per claim
+    # filled in by your code, not by the judge:
+    passed: bool = False
+    judge: dict = {}          # {"provider": ..., "model": ..., "prompt_version": ...}
+```
+
+### 1.3 Judge settings (the same for all three functions)
+
+These are not part of the metric, but every function needs them:
 
 | Parameter | Meaning | In this repo |
 | :--- | :--- | :--- |
 | LLM provider | Which vendor runs the judge (Gemini, Claude, OpenAI) | `provider=` on `ask_llm`, else `$LLM_PROVIDER` |
 | Judge model | The exact model, pinned and recorded with the results | `model=` on `ask_llm` |
 | Temperature or effort | Keep it low for repeatable scores. Claude ignores `temperature`, so use `CLAUDE_EFFORT` | `temperature=` / `CLAUDE_EFFORT` |
-| Criteria (optional) | Extra rubric text, such as "only count DBRE-relevant chunks" | In the prompt |
+| Score range | The raw scale the judge uses before normalizing, such as 0-3 | In the prompt and schema |
+| Prompt version | A label for the rubric text, so a prompt change doesn't silently shift scores | Your own constant |
 
 In TruLens the provider is an object (for example `OpenAI()`) and each feedback function is a method on it. In Ragas you pass a wrapped LLM to the metric. The provider is how the library knows which judge to call.
 
-**Output: score plus chain of reasoning.** Return both. The reasoning lets you audit a surprising score, spot a bad judge, and show a user why an answer was blocked. TruLens exposes this as the `*_with_cot_reasons` variants (`relevance_with_cot_reasons` and so on). In a hand-rolled judge, put the `reasoning` field **before** the `score` field in the Pydantic model, so the model writes its reasoning first and the score follows from it.
+### 1.4 What the libraries call these
 
-Library names, if you don't hand-roll:
+| Metric | TruLens function | TruLens inputs | Ragas metric | Ragas inputs |
+| :--- | :--- | :--- | :--- | :--- |
+| Context relevance | `context_relevance_with_cot_reasons` | `question`, `context` | not confirmed (see note) | not confirmed |
+| Groundedness | `groundedness_measure_with_cot_reasons` | `source`, `statement` | `Faithfulness` | `user_input`, `response`, `retrieved_contexts` |
+| Answer relevance | `relevance_with_cot_reasons` | `prompt`, `response` | `ResponseRelevancy` | `user_input`, `response`, plus an **embedding model** |
 
-| Metric | TruLens | Ragas |
-| :--- | :--- | :--- |
-| Context relevance | `context_relevance` | `context_precision` |
-| Groundedness | `groundedness_measure_with_cot_reasons` | `faithfulness` |
-| Answer relevance | `relevance` | `answer_relevancy` |
-
-The names change between versions, so check the one you pin.
+- The TruLens context-relevance and relevance functions also take `criteria`, `min_score_val` (default 0), `max_score_val` (default 3) and `temperature` (default 0.0). They return a float and a dict of reasons. I couldn't confirm the extra parameters of the groundedness function, so check the TruLens reference page.
+- Ragas `ResponseRelevancy` works differently from a plain judge: it generates questions back from the answer and averages their embedding similarity to the original question. That is why it needs an embedding model as well as an LLM.
+- I couldn't confirm Ragas's context-relevance metric or its parameters from the docs. `context_precision` is the closest known metric, and it uses a reference answer, so treat the mapping as unverified.
+- Ragas's API has changed across versions (`SingleTurnSample` in v0.2, collections-based metrics by v0.4), so pin the version and check its docs.
 
 ---
 
@@ -109,7 +168,7 @@ def judge_groundedness(
     )
 ```
 
-Context relevance and answer relevance follow the same shape: a verdict model plus a prompt built from `(query, chunk)` or `(query, answer)`. `provider` and `model` are the judge settings from section 1. I haven't run this snippet.
+Context relevance and answer relevance follow the same shape: a verdict model plus a prompt built from `(query, chunk)` or `(query, answer)`. `provider` and `model` are the judge settings from section 1.3, and the returned model is a slimmer version of the `JudgeResult` envelope in section 1.2. I haven't run this snippet.
 
 ### Libraries or your own functions?
 
