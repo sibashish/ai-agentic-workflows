@@ -186,7 +186,7 @@
     "expect_valid": true,
     "expected_jira": [],
     "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
-    "acceptable_standards": ["STD-PERF-02"],
+    "acceptable_standards": [],
     "required_standards": []
   },
   {
@@ -248,5 +248,71 @@
     "forbidden_jira": [],
     "acceptable_standards": [],
     "required_standards": []
+  },
+  {
+    "id": "hold-net-pg",
+    "group": "no_runbook",
+    "holdout": true,
+    "query": "Queries to our Aurora PostgreSQL writer randomly stall for a few seconds and VPC flow logs show dropped packets between availability zones",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": ["STD-NET-03", "STD-CONN-01"],
+    "required_standards": []
+  },
+  {
+    "id": "hold-bkp-mysql",
+    "group": "no_runbook",
+    "holdout": true,
+    "query": "Someone ran a DELETE without a WHERE clause on the Aurora MySQL orders table an hour ago and we need those rows back",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": ["STD-BKP-04"],
+    "required_standards": ["STD-BKP-04"]
+  },
+  {
+    "id": "hold-net-mongo",
+    "group": "no_runbook",
+    "holdout": true,
+    "query": "Our self-managed MongoDB on EC2 sees packet loss and latency spikes between availability zones, and the app gets intermittent timeouts",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": ["STD-NET-03"],
+    "required_standards": []
+  },
+  {
+    "id": "hold-cassandra",
+    "group": "no_runbook",
+    "holdout": true,
+    "query": "Cassandra nodes show high read latency and compaction keeps falling behind on our main keyspace",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": [],
+    "required_standards": []
+  },
+  {
+    "id": "hold-elastic",
+    "group": "no_runbook",
+    "holdout": true,
+    "query": "Elasticsearch cluster health went red after a node restart and several shards are unassigned",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": ["DBRE-104", "DBRE-118", "DBRE-142", "DBRE-159", "DBRE-171", "DBRE-184", "DBRE-192", "DBRE-205", "DBRE-219", "DBRE-231"],
+    "acceptable_standards": [],
+    "required_standards": []
+  },
+  {
+    "id": "hold-lag-pg",
+    "group": "cross_engine",
+    "holdout": true,
+    "query": "Our Aurora PostgreSQL reader falls several minutes behind the writer during the nightly batch load",
+    "expect_valid": true,
+    "expected_jira": [],
+    "forbidden_jira": [],
+    "acceptable_standards": ["STD-PERF-02"],
+    "required_standards": ["STD-PERF-02"]
   }
 ]

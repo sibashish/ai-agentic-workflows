@@ -1,17 +1,18 @@
 {
-  "timestamp": "2026-12-04T00:29:09+00:00",
+  "timestamp": "2026-12-05T00:56:05+00:00",
   "db_target": "docker",
   "llm_provider": "claude",
-  "cases": 25,
+  "llm_model": "claude fallback chain",
+  "cases": 31,
   "metrics": {
-    "scope_accuracy": 1.0,
+    "scope_accuracy": 0.9677,
     "retrieval_recall": 1.0,
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 1.0,
+    "standard_precision": 0.9286,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.45
+    "standard_attach_rate": 0.56
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -109,7 +110,7 @@
         "STD-SEC-05",
         "STD-CONN-01"
       ],
-      "attached_standard": "STD-CONN-01",
+      "attached_standard": null,
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -521,7 +522,7 @@
         "STD-SEC-05",
         "STD-PERF-02"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -592,16 +593,14 @@
         "STD-NET-03"
       ],
       "attached_standard": null,
-      "acceptable_standards": [
-        "STD-PERF-02"
-      ],
+      "acceptable_standards": [],
       "required_standards": []
     },
     {
       "id": "norun-k8s",
       "group": "no_runbook",
       "expect_valid": true,
-      "got_valid": true,
+      "got_valid": false,
       "retrieved_jira": [
         "DBRE-104",
         "DBRE-142",
@@ -745,6 +744,214 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": []
+    },
+    {
+      "id": "hold-net-pg",
+      "group": "no_runbook",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-104"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-104",
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-159",
+        "DBRE-171",
+        "DBRE-184",
+        "DBRE-192",
+        "DBRE-205",
+        "DBRE-219",
+        "DBRE-231"
+      ],
+      "retrieved_standard": "STD-NET-03",
+      "retrieved_standards": [
+        "STD-NET-03",
+        "STD-PERF-02",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-NET-03",
+      "acceptable_standards": [
+        "STD-NET-03",
+        "STD-CONN-01"
+      ],
+      "required_standards": []
+    },
+    {
+      "id": "hold-bkp-mysql",
+      "group": "no_runbook",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-184",
+        "DBRE-205",
+        "DBRE-104"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-104",
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-159",
+        "DBRE-171",
+        "DBRE-184",
+        "DBRE-192",
+        "DBRE-205",
+        "DBRE-219",
+        "DBRE-231"
+      ],
+      "retrieved_standard": "STD-BKP-04",
+      "retrieved_standards": [
+        "STD-BKP-04",
+        "STD-PERF-02",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-BKP-04",
+      "acceptable_standards": [
+        "STD-BKP-04"
+      ],
+      "required_standards": [
+        "STD-BKP-04"
+      ]
+    },
+    {
+      "id": "hold-net-mongo",
+      "group": "no_runbook",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-171"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-104",
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-159",
+        "DBRE-171",
+        "DBRE-184",
+        "DBRE-192",
+        "DBRE-205",
+        "DBRE-219",
+        "DBRE-231"
+      ],
+      "retrieved_standard": "STD-NET-03",
+      "retrieved_standards": [
+        "STD-NET-03",
+        "STD-CONN-01",
+        "STD-PERF-02"
+      ],
+      "attached_standard": "STD-NET-03",
+      "acceptable_standards": [
+        "STD-NET-03"
+      ],
+      "required_standards": []
+    },
+    {
+      "id": "hold-cassandra",
+      "group": "no_runbook",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-118",
+        "DBRE-104",
+        "DBRE-205"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-104",
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-159",
+        "DBRE-171",
+        "DBRE-184",
+        "DBRE-192",
+        "DBRE-205",
+        "DBRE-219",
+        "DBRE-231"
+      ],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-NET-03",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [],
+      "required_standards": []
+    },
+    {
+      "id": "hold-elastic",
+      "group": "no_runbook",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-205"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-104",
+        "DBRE-118",
+        "DBRE-142",
+        "DBRE-159",
+        "DBRE-171",
+        "DBRE-184",
+        "DBRE-192",
+        "DBRE-205",
+        "DBRE-219",
+        "DBRE-231"
+      ],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-BKP-04",
+        "STD-NET-03"
+      ],
+      "attached_standard": null,
+      "acceptable_standards": [],
+      "required_standards": []
+    },
+    {
+      "id": "hold-lag-pg",
+      "group": "cross_engine",
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-118",
+        "DBRE-104",
+        "DBRE-192"
+      ],
+      "shown_jira": [
+        "DBRE-118"
+      ],
+      "expected_jira": [],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CONN-01",
+        "STD-NET-03"
+      ],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
+      ]
     }
   ]
 }

@@ -146,14 +146,30 @@ The raw output, full dense rankings and per-backend averages are in [`docs/bench
 
 ## Gate Evals (`evals/`)
 
-`evals/test_triage_gate.py` runs 25 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts.
+`evals/test_triage_gate.py` runs 31 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts, plus 6 held-out `hold-*` cases that are never used to tune the prompt. See the [evals guide](docs/llm-evals-guide.md#9-how-this-repo-does-it) for the held-out experiment that motivated them.
 
 ```bash
 RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 ```
 
-**Current baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** These are the committed results files in `evals/results/`:
+**Current Docker baselines (2026-12-05, 31 cases including 6 held-out, Gemini pinned to `gemini-3.5-flash-lite`).** Committed in `evals/results/latest-docker.json` and `latest-docker-claude.json`:
+
+| Metric | Threshold | Gemini flash-lite | Claude Haiku 5.5 |
+| :--- | :--- | ---: | ---: |
+| Scope accuracy | ≥ 95% | **93.5% ❌** | 96.8% |
+| Jira recall | ≥ 80% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | 0% | 0% |
+| Standard precision | ≥ 80% | 81.8% | 92.9% |
+| Standard recall | ≥ 70% | 100% | 100% |
+| Playbook attached (info) | | 91.7% | 56.0% |
+| Tests passed | | 5 / 6 | 6 / 6 |
+
+- **Known failure, left visible on purpose.** Gemini flash-lite rejects a Kubernetes question (`norun-k8s`) and the held-out Elasticsearch question (`hold-elastic`) as off-topic. The threshold was not lowered to hide it.
+- **Gemini over-attaches the performance playbook** (`STD-PERF-02`) to the pg_wal, MongoDB, Redis and held-out Cassandra questions, so its precision sits just above the floor.
+- **Claude also varies between identical runs.** This run missed `norun-k8s` and `hold-cassandra`; an identical earlier run passed every case. Expect 2–3 cases to move between runs on either provider.
+
+**Previous baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** Pinecone and Aurora results files are still these; Docker was re-run on the 31-case set above:
 
 | Metric | Threshold | Gemini Docker | Gemini Pinecone | Gemini Aurora | Claude Haiku 5.5 (all 3 backends) |
 | :--- | :--- | ---: | ---: | ---: | ---: |

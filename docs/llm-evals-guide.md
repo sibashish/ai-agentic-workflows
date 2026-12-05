@@ -282,7 +282,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 | Piece | Location |
 | :--- | :--- |
 | System under test | `retrieve_and_gate()` in `vectordb_rag_troubleshooting.py` |
-| Golden set (25 cases, 5 groups) | `evals/triage_golden.json` |
+| Golden set (31 cases in 5 groups, including 6 held-out `hold-*` cases never used for tuning) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
 | Baseline comparison (printed after each run) | `evals/compare_baseline.py` |
 | Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude) |
@@ -309,7 +309,23 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 | `standard_recall` | ≥ 70% | When a required playbook was retrieved, the gate attached it |
 | `standard_attach_rate` | info only | Share of valid queries that got any playbook |
 
-**Current baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** These are the committed results files in `evals/results/`:
+**Current Docker baselines (2026-12-05, 31 cases including 6 held-out, Gemini pinned to `gemini-3.5-flash-lite`).** Committed in `evals/results/latest-docker.json` and `latest-docker-claude.json`:
+
+| Metric | Threshold | Gemini flash-lite | Claude Haiku 5.5 |
+| :--- | :--- | ---: | ---: |
+| Scope accuracy | ≥ 95% | **93.5% ❌** | 96.8% |
+| Jira recall | ≥ 80% | 100% | 100% |
+| Wrong-engine ticket shown | ≤ 10% | 0% | 0% |
+| Standard precision | ≥ 80% | 81.8% | 92.9% |
+| Standard recall | ≥ 70% | 100% | 100% |
+| Playbook attached (info) | | 91.7% | 56.0% |
+| Tests passed | | 5 / 6 | 6 / 6 |
+
+- **Known failure, left visible on purpose.** Gemini flash-lite rejects a Kubernetes question (`norun-k8s`) and the held-out Elasticsearch question (`hold-elastic`) as off-topic. The threshold was not lowered to hide it.
+- **Gemini over-attaches the performance playbook** (`STD-PERF-02`) to the pg_wal, MongoDB, Redis and held-out Cassandra questions, so its precision sits just above the floor.
+- **Claude also varies between identical runs.** This run missed `norun-k8s` and `hold-cassandra`; an identical earlier run passed every case. Expect 2–3 cases to move between runs on either provider.
+
+**Previous baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** Pinecone and Aurora results files are still these; Docker was re-run on the 31-case set above:
 
 | Metric | Threshold | Gemini Docker | Gemini Pinecone | Gemini Aurora | Claude Haiku 5.5 (all 3 backends) |
 | :--- | :--- | ---: | ---: | ---: | ---: |
@@ -345,8 +361,29 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 
 The labels distinguish `required_standards` (the playbook's own text names the symptom's category, so the gate must attach it; this drives standard recall) from `acceptable_standards` (also harmless to attach; this drives standard precision). An earlier version had only one list, which made recall count loosely related playbooks as mandatory.
 
+
+**Experiment (2026-12-04): held-out cases and a technology-aware playbook rule (parked).**
+
+The gate's playbook rule was changed to also require the playbook to "apply to the database technology or platform the symptom is about", because Gemini kept attaching the MySQL/PostgreSQL performance playbook to a MongoDB question. Before running it:
+- **One label was corrected.** `norun-redis` no longer accepts `STD-PERF-02`: its steps are MySQL and PostgreSQL commands, the same reason `norun-mongo` accepts nothing. This made the eval stricter (Gemini had been attaching it in every run).
+- **Six held-out cases (`hold-*`) were written first and never used for tuning**: network and backup playbooks on covered engines, a network problem on MongoDB, Cassandra, Elasticsearch, and PostgreSQL replica lag.
+
+Results on Gemini flash-lite (same labels and held-out cases; Claude was unchanged by the rule):
+
+| | Old rule (2 runs) | New rule (1 run) |
+| :--- | ---: | ---: |
+| Wrong playbook attached | 2 and 4 | 1 |
+| Correct (optional) playbook dropped | 0 and 0 | 2 |
+| Valid question rejected as off-topic | 2 and 2 | 3 |
+
+- **The rule fixed the case it was written for (`norun-mongo`) but not its twin (`norun-redis`).** That is overfitting, and the held-out cases are what exposed the side effects.
+- **Decision: reverted, not rejected.** It trades fewer wrong playbooks for fewer correct ones, which is a product decision, and one run per side is within the 2–3 case run-to-run noise. Re-run with 3 runs per side before adopting it.
+- **Lesson on variance.** Earlier the same day, Gemini's attach rate swung from 50% to 89% between runs. The cause was a silent model fallback under rate limits, not LLM randomness (see section 8), which is why evals now pin `GEMINI_MODEL`.
+
 **Next steps:**
-- Stop Gemini over-attaching playbooks with 3 candidates (pg_wal and MongoDB cases), then compare with these baselines.
+- Stop Gemini over-attaching playbooks (pg_wal, MongoDB, Redis, Cassandra cases); re-test the parked technology-aware rule with 3 runs per side.
+- Stop Gemini flash-lite rejecting Kubernetes and Elasticsearch questions, with wording that names no specific technology, and check it against the held-out cases.
+- Re-run Pinecone and Aurora on the 31-case set to refresh their baselines.
 - Re-seed Aurora's playbooks so its embeddings match Docker and Pinecone.
 - Add an engine metadata filter and re-run to get a before/after number.
 - Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
