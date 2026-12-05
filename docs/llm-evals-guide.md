@@ -234,6 +234,20 @@ Judge tips:
 
 Separate retrieval metrics from generation metrics. If the final answer is wrong, you need to know whether retrieval missed the doc or the LLM ignored it.
 
+### Evals vs the RAG triad
+
+These are not the same thing. **Evals** is the umbrella for any systematic testing: test cases, a scoring method and thresholds. The **RAG triad** (context relevance, groundedness, answer relevance) is one specific set of three LLM-judged metrics you can use inside evals. See `rag-triad-explained.md`. ("Triage" is not an eval term. It is this repo's name for the DBRE incident flow, which is why the eval file is `test_triage_gate.py`.)
+
+| | This repo's current evals | RAG triad |
+| :--- | :--- | :--- |
+| What it checks | The gate's decisions: scope, which Jira IDs and playbook to keep | Context quality, answer faithfulness, whether the answer is on-topic |
+| How it scores | Compares against golden labels in `triage_golden.json` | An LLM judge reads the text and scores it |
+| Needs labels | Yes, expected IDs per case | No, reference-free |
+| Covers the final answer | No | Yes (groundedness and answer relevance) |
+| Cost | The gate LLM call, plus embeddings | Extra judge LLM calls |
+
+They complement each other. Label-based evals are cheap and exact but only test what you labeled. The triad judges free text where no label exists, but its scores are noisier and need calibrating against hand labels. The gap in this repo is that nothing evaluates the synthesized answer yet.
+
 ---
 
 ## 7. Libraries

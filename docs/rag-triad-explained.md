@@ -20,6 +20,14 @@ The RAG triad is three LLM-judged checks that together cover the whole path from
 
 Each one catches a failure the other two miss. A perfect answer-relevance score says nothing about whether the answer is true.
 
+## Triad vs evals vs triage
+
+- **Evals** is the umbrella: any systematic testing with cases, a scoring method and thresholds.
+- **The RAG triad** is one set of three LLM-judged metrics you can use inside evals. It is reference-free, so it needs no golden labels, and it covers the final answer.
+- **Triage** is not an eval term. It is this repo's name for the DBRE incident flow, so `evals/test_triage_gate.py` tests the `RelevanceCheck` gate in that flow.
+
+The current evals compare the gate's choices (Jira IDs, playbook, scope) to golden labels. They are cheap and exact but never look at the synthesized answer. The triad fills that gap, at the cost of extra judge calls and noisier scores. Use both. The full comparison table is in `llm-evals-guide.md` section 6.
+
 ---
 
 ## 1. Parameters per function
