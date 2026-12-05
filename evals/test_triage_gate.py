@@ -20,6 +20,7 @@ import pytest
 
 from evals.compare_baseline import print_comparison
 from helper.llm import resolve_provider
+from helper.reranker_helper import reranker_enabled, reranker_label
 from vectordb_rag_troubleshooting import retrieve_and_gate
 
 EVAL_DIR = Path(__file__).parent
@@ -27,7 +28,10 @@ GOLDEN_FILE = EVAL_DIR / "triage_golden.json"
 RESULTS_DIR = EVAL_DIR / "results"
 DB_TARGET = os.getenv("EVAL_DB_TARGET", "docker")
 LLM_PROVIDER = resolve_provider()
-RUN_NAME = DB_TARGET if LLM_PROVIDER == "gemini" else f"{DB_TARGET}-{LLM_PROVIDER}"
+BASE_RUN_NAME = DB_TARGET if LLM_PROVIDER == "gemini" else f"{DB_TARGET}-{LLM_PROVIDER}"
+# Reranked runs get their own results file; their comparison baseline is the committed non-reranked file
+RUN_NAME = f"{BASE_RUN_NAME}-bge" if reranker_enabled() else BASE_RUN_NAME
+RERANKER = reranker_label()
 # Pin Gemini to one model so rate-limit fallbacks can't silently change what a run measures.
 # flash-lite is the model that answered the committed Gemini baselines; override with GEMINI_MODEL.
 EVAL_GEMINI_MODEL = os.environ.setdefault("GEMINI_MODEL", "gemini-3.5-flash-lite")
@@ -64,6 +68,9 @@ def compute_metrics(rows: list[dict]) -> dict:
     forbidden_rows = [r for r in rows if r["forbidden_jira"] and r["group"] != "no_runbook"]
     no_runbook_rows = [r for r in rows if r["group"] == "no_runbook"]
     standard_rows = [r for r in valid_rows if r["attached_standard"]]
+    # Ranking metrics: what a reranker changes directly (the gate only sees the top 3, closest first)
+    standard_rank_rows = [r for r in rows if r["acceptable_standards"]]
+    forbidden_rank_rows = [r for r in forbidden_rows if r["retrieved_jira"]]
     # Cases where retrieval found a playbook whose stated scope covers the symptom, so the gate must attach it
     required_rows = [r for r in valid_rows if set(_retrieved_standards(r)) & set(r["required_standards"])]
 
@@ -86,6 +93,15 @@ def compute_metrics(rows: list[dict]) -> dict:
             sum(r["attached_standard"] in r["required_standards"] for r in required_rows), len(required_rows)
         ),
         "standard_attach_rate": _rate(len(standard_rows), len(valid_rows)),
+        "jira_top1_rate": _rate(
+            sum(bool(r["retrieved_jira"]) and r["retrieved_jira"][0] in r["expected_jira"] for r in recall_rows), len(recall_rows)
+        ),
+        "forbidden_top1_rate": _rate(
+            sum(r["retrieved_jira"][0] in r["forbidden_jira"] for r in forbidden_rank_rows), len(forbidden_rank_rows)
+        ),
+        "standard_top1_rate": _rate(
+            sum(_retrieved_standards(r)[0] in r["acceptable_standards"] for r in standard_rank_rows), len(standard_rank_rows)
+        ),
     }
     return metrics
 
@@ -117,6 +133,8 @@ def eval_run() -> dict:
                 "attached_standard": attached_standard,
                 "acceptable_standards": case["acceptable_standards"],
                 "required_standards": case["required_standards"],
+                # Cross-encoder score (0-1) of the top ticket; None without the reranker
+                "top_rerank_jira": runbook_hits[0].get("rerank_score") if runbook_hits else None,
             }
         )
 
@@ -127,6 +145,7 @@ def eval_run() -> dict:
         "db_target": DB_TARGET,
         "llm_provider": LLM_PROVIDER,
         "llm_model": LLM_MODEL,
+        "reranker": RERANKER,
         "cases": len(rows),
         "metrics": metrics,
         "thresholds": THRESHOLDS,
@@ -136,7 +155,8 @@ def eval_run() -> dict:
     results_path = RESULTS_DIR / f"latest-{RUN_NAME}.json"
     results_path.write_text(json.dumps(run, indent=2) + "\n")
 
-    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER} | {LLM_MODEL}] — {len(rows)} cases ===")
+    reranker_tag = "" if RERANKER == "off" else f" | rerank {RERANKER}"
+    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER} | {LLM_MODEL}{reranker_tag}] — {len(rows)} cases ===")
     for name, value in metrics.items():
         limit = THRESHOLDS.get(name)
         bound = "" if limit is None else (f"  (max {limit})" if name == "forbidden_jira_rate" else f"  (min {limit})")
@@ -154,7 +174,7 @@ def eval_run() -> dict:
             f"  MISS {r['id']:<12} valid={r['got_valid']} retrieved={r['retrieved_jira']} "
             f"shown={r['shown_jira']} expected={r['expected_jira']} std={r['attached_standard']}"
         )
-    print_comparison(results_path)
+    print_comparison(results_path, baseline_path=RESULTS_DIR / f"latest-{BASE_RUN_NAME}.json")
     return run
 
 

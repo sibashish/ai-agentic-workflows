@@ -21,7 +21,7 @@ RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture sti
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s          # Claude as the gate LLM (needs ANTHROPIC_API_KEY)
 ```
 
-Gemini runs are pinned to one model (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`, the model behind the committed Gemini baselines), so a rate limit is retried on that model (or fails the run) instead of silently switching models; the model is recorded as `llm_model` in the results. They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports resolve.
+Gemini runs are pinned to one model (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`, the model behind the committed Gemini baselines), so a rate limit is retried on that model (or fails the run) instead of silently switching models; the model is recorded as `llm_model` in the results. They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`; a `-bge` suffix when `RERANKER=bge`, compared against the non-reranked baseline). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt
@@ -31,6 +31,7 @@ docker compose up -d postgres-pgvector        # local pgvector (container: conse
 docker compose --profile tools run --rm dbre-toolbox   # optional DBRE toolbox container
 
 python vectordb_rag_troubleshooting.py --db-target docker|aurora|pinecone   # default from $DB_TARGET, else docker
+pip install -r requirements-reranker.txt && python vectordb_rag_troubleshooting.py --reranker bge   # optional cross-encoder
 python benchmark_rag.py            # latency/top-hit comparison across all 3 backends (all must be reachable)
 python pinecone_operations_demo.py # standalone Pinecone CRUD lifecycle against a temporary sandbox index
 python vectordb_semantic_search.py
@@ -61,7 +62,7 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 **Search modes** (`SearchMode`): `dense`, `sparse`, `hybrid` (blended by `alpha`), and `hybrid_rerank` (hybrid candidates reranked by Gemini through the `RerankedList` schema).
 
 **RAG flow** (`run_multi_table_rag`):
-1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and a dense top-3 search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata). `retrieve_and_gate()` does steps 1–2 without printing; the evals call it directly.
+1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and a dense top-3 search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata). `retrieve_and_gate()` does steps 1–2 without printing; the evals call it directly. With `RERANKER=bge` (`helper/reranker_helper.py`), runbooks are over-fetched (`RERANK_FETCH_K`, 9) and a local cross-encoder (`BAAI/bge-reranker-v2-m3`, pinned revision, lazily imported optional dependency) reorders them to the top 3; playbooks are not reranked because both tested models ranked them worse than vector search (`docs/rerankers-explained.md`).
 2. A `RelevanceCheck` Pydantic gate decides three things: `is_valid_db_issue` (rejects off-topic queries), `relevant_standard_id` (at most one of the 3 candidate playbooks), and `relevant_jira_ids` (drops false-positive tickets).
 3. Synthesis cites only the IDs and URLs that passed the gate.
 
