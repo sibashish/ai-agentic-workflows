@@ -28,6 +28,10 @@ RESULTS_DIR = EVAL_DIR / "results"
 DB_TARGET = os.getenv("EVAL_DB_TARGET", "docker")
 LLM_PROVIDER = resolve_provider()
 RUN_NAME = DB_TARGET if LLM_PROVIDER == "gemini" else f"{DB_TARGET}-{LLM_PROVIDER}"
+# Pin Gemini to one model so rate-limit fallbacks can't silently change what a run measures.
+# flash-lite is the model that answered the committed Gemini baselines; override with GEMINI_MODEL.
+EVAL_GEMINI_MODEL = os.environ.setdefault("GEMINI_MODEL", "gemini-3.5-flash-lite")
+LLM_MODEL = EVAL_GEMINI_MODEL if LLM_PROVIDER == "gemini" else "claude fallback chain"
 
 THRESHOLDS = {
     "scope_accuracy": 0.95,
@@ -122,6 +126,7 @@ def eval_run() -> dict:
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "db_target": DB_TARGET,
         "llm_provider": LLM_PROVIDER,
+        "llm_model": LLM_MODEL,
         "cases": len(rows),
         "metrics": metrics,
         "thresholds": THRESHOLDS,
@@ -131,7 +136,7 @@ def eval_run() -> dict:
     results_path = RESULTS_DIR / f"latest-{RUN_NAME}.json"
     results_path.write_text(json.dumps(run, indent=2) + "\n")
 
-    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER}] — {len(rows)} cases ===")
+    print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER} | {LLM_MODEL}] — {len(rows)} cases ===")
     for name, value in metrics.items():
         limit = THRESHOLDS.get(name)
         bound = "" if limit is None else (f"  (max {limit})" if name == "forbidden_jira_rate" else f"  (min {limit})")

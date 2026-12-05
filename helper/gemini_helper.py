@@ -79,14 +79,16 @@ def ask_gemini(
 ) -> str | T:
     """
     Sends a dynamic prompt variable to Gemini with:
-    - Automatic model fallback & timeout protection
+    - Automatic model fallback & timeout protection (GEMINI_MODEL pins one model, no fallback)
     - Optional Pydantic structured JSON output (response_schema)
     - File-based latency and token usage telemetry logging
     """
     if not prompt or not prompt.strip():
         raise ValueError("Prompt variable cannot be empty.")
 
-    models_to_try = [model] if model else DEFAULT_FALLBACK_MODELS
+    # A pinned model (argument or GEMINI_MODEL) fails loudly instead of silently switching models
+    pinned_model = model or os.getenv("GEMINI_MODEL")
+    models_to_try = [pinned_model] if pinned_model else DEFAULT_FALLBACK_MODELS
 
     config_kwargs = {
         "system_instruction": system_instruction,

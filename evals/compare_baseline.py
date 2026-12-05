@@ -97,6 +97,8 @@ def print_comparison(results_path: Path, rev: str = "HEAD") -> None:
     title = f"[{run.get('db_target', '?')} | {run.get('llm_provider', 'gemini')}]"
 
     print(f"\n=== Baseline comparison {title} — this run vs {source} ===")
+    if baseline is not None and baseline.get("llm_model") != run.get("llm_model"):
+        print(f"  Note: baseline model {baseline.get('llm_model', 'unrecorded')} vs this run {run.get('llm_model', 'unrecorded')}; differences may be the model, not your change.")
     if baseline is None:
         print("  Nothing to compare yet. Commit this results file to make it the baseline.")
         return

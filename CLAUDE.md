@@ -21,7 +21,7 @@ RUN_EVALS=1 pytest -s -k forbidden                 # one metric (the fixture sti
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s          # Claude as the gate LLM (needs ANTHROPIC_API_KEY)
 ```
 
-They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports resolve.
+Gemini runs are pinned to one model (`GEMINI_MODEL`, default `gemini-3.5-flash-lite`, the model behind the committed Gemini baselines), so a rate limit fails the run instead of silently switching models; the model is recorded as `llm_model` in the results. They assert aggregate thresholds (not per-case results) and write `evals/results/latest-<target>.json` (`latest-<target>-claude.json` when `LLM_PROVIDER=claude`). The committed version of that file is the baseline; `evals/compare_baseline.py` prints the run against it at the end (or standalone: `python evals/compare_baseline.py <file> [--against <rev>]`). The scripts are interactive CLIs (they prompt with `input()`) and are run from the repo root, so `helper.*` imports resolve.
 
 ```bash
 source .venv/bin/activate && pip install -r requirements.txt
@@ -49,7 +49,7 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 **LLM provider dispatch.** `helper/llm.py` `ask_llm`/`print_llm` route to Gemini or Claude by `provider` (else `$LLM_PROVIDER`, default `gemini`); the RAG script exposes it as `--llm-provider`. `helper/claude_helper.py` mirrors `ask_gemini`'s contract (fallback `DEFAULT_CLAUDE_MODELS` Haiku 5.5 → Sonnet 5.5, Pydantic output via `messages.parse`) but ignores `temperature` (current Claude models reject sampling params; `CLAUDE_EFFORT` is the lever) and treats refusals/truncation as fallback triggers. Claude has no embedding model, so embeddings always go through Gemini. Other scripts still call `ask_gemini` directly.
 
 **`helper/gemini_helper.py`** owns embeddings, the telemetry log setup, and the Gemini LLM calls:
-- `ask_gemini(prompt, response_schema=PydanticModel)` walks `DEFAULT_FALLBACK_MODELS` in order on any exception, with a 15s client timeout. When a schema is passed it returns a validated Pydantic instance; otherwise it returns a string.
+- `ask_gemini(prompt, response_schema=PydanticModel)` walks `DEFAULT_FALLBACK_MODELS` in order on any exception, with a 15s client timeout. A `model` argument or the `GEMINI_MODEL` env var pins one model with no fallback. When a schema is passed it returns a validated Pydantic instance; otherwise it returns a string.
 - `text_to_vector()` uses a single embedding model (`gemini-embedding-001`) and retries it on 429/5xx (`EMBEDDING_RETRY_DELAYS`). Never add a fallback embedding model: vectors from different models aren't comparable with stored ones. Results are cached in `.cache/embeddings.sqlite3` (SQLite, keyed by model/dims/task_type/text; `EMBEDDING_CACHE=off` disables it), so repeat evals don't spend the 1,000/day free-tier embedding quota. All stores assume **768 dimensions**.
 - Logging goes to `GEMINI_LOG_FILE` (`gemini_telemetry.log`), so stdout stays clean for the interactive CLIs.
 
