@@ -1,0 +1,4 @@
+# Optional: cross-encoder reranker (RERANKER=bge). Pulls in PyTorch; the bge-reranker-v2-m3
+# weights (~2 GB) download from the Hugging Face Hub on first use.
+-r requirements.txt
+sentence-transformers==6.3.0

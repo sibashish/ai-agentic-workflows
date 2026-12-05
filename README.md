@@ -167,6 +167,7 @@ RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 
 - **Known failure, left visible on purpose.** Gemini flash-lite rejects a Kubernetes question (`norun-k8s`) and the held-out Elasticsearch question (`hold-elastic`) as off-topic. The threshold was not lowered to hide it.
 - **Gemini over-attaches the performance playbook** (`STD-PERF-02`) to the pg_wal, MongoDB, Redis and held-out Cassandra questions, so its precision sits just above the floor.
+- **A cross-encoder reranker (`RERANKER=bge`) fixes ranking, not the gate.** It ranks the expected ticket first in 14/14 cases (vector search 13/14) and a wrong-engine ticket first in 1/6 traps (vector search 3/6), but gate results stayed within run-to-run variance. Details in [`docs/rerankers-explained.md`](docs/rerankers-explained.md#5-results).
 - **Claude also varies between identical runs.** This run missed `norun-k8s` and `hold-cassandra`; an identical earlier run passed every case. Expect 2–3 cases to move between runs on either provider.
 
 **Previous baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** Pinecone and Aurora results files are still these; Docker was re-run on the 31-case set above:
@@ -220,6 +221,7 @@ ai-agentic-workflows/
 │   ├── llm.py                           # Provider dispatcher: ask_llm / print_llm (gemini | claude)
 │   ├── gemini_helper.py                 # Gemini LLM + embedding client with fallback & telemetry
 │   ├── claude_helper.py                 # Claude LLM client (Haiku → Sonnet fallback, structured output)
+│   ├── reranker_helper.py               # Optional bge cross-encoder reranker for Jira candidates
 │   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
 │   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
 ├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, compare_baseline.py, results/)
@@ -268,6 +270,10 @@ You can also set the target with the `DB_TARGET` env var instead of `--db-target
 To run the gate and synthesis on Claude instead of Gemini (requires `ANTHROPIC_API_KEY`; embeddings stay on Gemini):
 ```bash
 python vectordb_rag_troubleshooting.py --db-target docker --llm-provider claude   # or set LLM_PROVIDER=claude
+
+# Optional: rerank Jira candidates with a local cross-encoder before the gate (~2 GB model download on first use)
+pip install -r requirements-reranker.txt
+python vectordb_rag_troubleshooting.py --db-target docker --reranker bge           # or set RERANKER=bge
 ```
 
 ### 3. Other Workflows
@@ -289,6 +295,7 @@ tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 | `ANTHROPIC_API_KEY`, `LLM_PROVIDER`, `CLAUDE_EFFORT` | Claude calls; default LLM provider (`gemini`); Claude effort (`low`) |
 | `RUN_EVALS`, `EVAL_DB_TARGET` | Enable the eval suite; its vector backend (`docker`) |
 | `GEMINI_MODEL` | Pin one Gemini model, no fallback (evals default to `gemini-3.5-flash-lite`) |
+| `RERANKER`, `RERANKER_MODEL`, `RERANKER_REVISION`, `RERANK_FETCH_K`, `HF_HUB_OFFLINE` | Optional cross-encoder for Jira candidates (`off`; `bge` = `BAAI/bge-reranker-v2-m3`, pinned revision; 9 candidates reranked to 3); `HF_HUB_OFFLINE=1` skips the Hub check once cached |
 | `EMBEDDING_CACHE` | Embedding cache file (`.cache/embeddings.sqlite3`), or `off` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE` (or `DATABASE_URL`) | `docker` target |
 | `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, `AURORA_DB_PORT`, `AURORA_DB_NAME`, `AURORA_DB_USER`, `AURORA_SSL_ROOT_CERT`, `AWS_REGION` | `aurora` target |
@@ -384,7 +391,7 @@ kubectl exec -it -n database-ops dbre-ops-toolbox -- python3 /opt/dbre/db_connec
 | :--- | :--- |
 | [`rag-architecture-blueprint.md`](docs/rag-architecture-blueprint.md) | RAG architecture design |
 | [`llm-evals-guide.md`](docs/llm-evals-guide.md) | What LLM evals are, their components, and how this repo's gate eval works |
-| [`rerankers-explained.md`](docs/rerankers-explained.md) | Reranker types, why a cross-encoder, where it would sit before the gate, and how it compares with other accuracy techniques |
+| [`rerankers-explained.md`](docs/rerankers-explained.md) | Reranker types, the bge cross-encoder for Jira candidates (design, results, Hugging Face setup), and other accuracy techniques |
 | [`claude_code_cheatsheet.md`](docs/claude_code_cheatsheet.md) | Claude Code setup, commands, techniques, parallel work, MCP and GitHub |
 | [`how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md) | Adapter pattern for new vector backends |
 | [`pinecone-vectordb-architecture-and-operations.md`](docs/pinecone-vectordb-architecture-and-operations.md) | Pinecone architecture & operations |

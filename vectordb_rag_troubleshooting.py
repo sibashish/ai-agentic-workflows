@@ -1,5 +1,6 @@
 from pydantic import BaseModel
 from helper.llm import ask_llm, print_llm, resolve_provider
+from helper.reranker_helper import RERANK_FETCH_K, rerank_hits, reranker_enabled
 from helper.pinecone_vectordb_helper import (
     get_pinecone_namespace_count,
     init_pinecone_store,
@@ -229,11 +230,17 @@ def retrieve_and_gate(
 
     Returns the top 3 standards (closest first): playbook similarity scores sit in a narrow band,
     so the right one is often not the top hit. The gate picks at most one of them.
+
+    With RERANKER=bge, runbooks are over-fetched (RERANK_FETCH_K) and a cross-encoder reorders them
+    down to the same top 3 before the gate sees them. Playbooks keep vector order: the reranker
+    ranked them worse than vector search on the golden set.
     """
+    rerank = reranker_enabled()
+
     runbook_hits = search_records(
         query_text=symptom,
         search_type="hybrid",
-        top_k=3,
+        top_k=RERANK_FETCH_K if rerank else 3,
         table_name=RUNBOOKS_TABLE,
         vectordb_type=vectordb_type,
     )
@@ -245,6 +252,9 @@ def retrieve_and_gate(
         table_name=STANDARDS_TABLE,
         vectordb_type=vectordb_type,
     )
+
+    if rerank:
+        runbook_hits = rerank_hits(symptom, runbook_hits, top_k=3)
     candidate_standards_text = "\n".join(
         f"[{hit['metadata'].get('standard_id', 'N/A')}] {hit['category']} - {hit['content']}" for hit in standard_hits
     )
@@ -423,7 +433,8 @@ if __name__ == "__main__":
             "  python vectordb_rag_troubleshooting.py --db-target docker     # Local Docker pgvector\n"
             "  python vectordb_rag_troubleshooting.py --db-target aurora     # AWS Aurora PostgreSQL (verify-full TLS)\n"
             "  python vectordb_rag_troubleshooting.py --db-target pinecone   # Pinecone Serverless Vector DB\n"
-            "  python vectordb_rag_troubleshooting.py --llm-provider claude  # Claude for the gate + synthesis (embeddings stay Gemini)"
+            "  python vectordb_rag_troubleshooting.py --llm-provider claude  # Claude for the gate + synthesis (embeddings stay Gemini)\n"
+            "  python vectordb_rag_troubleshooting.py --reranker bge         # Cross-encoder reranking before the gate (pip install -r requirements-reranker.txt)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -439,11 +450,18 @@ if __name__ == "__main__":
         default=os.getenv("LLM_PROVIDER", "gemini"),
         help="LLM for the relevance gate and answer synthesis: 'gemini' (default) or 'claude'. Embeddings always use Gemini.",
     )
+    parser.add_argument(
+        "--reranker",
+        choices=["off", "bge"],
+        default=os.getenv("RERANKER", "off"),
+        help="Rerank retrieved candidates with a local bge cross-encoder before the gate: 'off' (default) or 'bge'.",
+    )
     args = parser.parse_args()
     os.environ["DB_TARGET"] = args.db_target
+    os.environ["RERANKER"] = args.reranker
 
     verify_target_available(args.db_target)
-    print(f"Active Vector DB Target: {args.db_target.upper()} | LLM Provider: {args.llm_provider.upper()}")
+    print(f"Active Vector DB Target: {args.db_target.upper()} | LLM Provider: {args.llm_provider.upper()} | Reranker: {args.reranker.upper()}")
 
     ensure_tables_ready(vectordb_type=args.db_target)
     run_multi_table_rag(vectordb_type=args.db_target, llm_provider=args.llm_provider)

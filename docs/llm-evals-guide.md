@@ -285,7 +285,7 @@ After installing any of these, pin the version in `requirements.txt` (`pip freez
 | Golden set (31 cases in 5 groups, including 6 held-out `hold-*` cases never used for tuning) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
 | Baseline comparison (printed after each run) | `evals/compare_baseline.py` |
-| Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude) |
+| Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude); `-bge` suffix with `RERANKER=bge` |
 | LLM under test | `LLM_PROVIDER=gemini` (default) or `claude`, via `helper/llm.py` |
 
 ```bash
@@ -308,6 +308,11 @@ For the full step-by-step procedure, see [section 10](#10-running-the-eval-manua
 | `standard_precision` | ≥ 80% | Attached playbooks are acceptable |
 | `standard_recall` | ≥ 70% | When a required playbook was retrieved, the gate attached it |
 | `standard_attach_rate` | info only | Share of valid queries that got any playbook |
+| `jira_top1_rate` | info only | Expected ticket is ranked first among the 3 shown to the gate |
+| `forbidden_top1_rate` | info only (lower is better) | A wrong-engine ticket is ranked first in a trap case |
+| `standard_top1_rate` | info only | An acceptable playbook is ranked first |
+
+The three `*_top1_rate` metrics measure ranking, which is what a reranker changes; the gate metrics measure decisions. On 2026-12-04 the bge-reranker-v2-m3 cross-encoder raised `jira_top1_rate` from 92.9% to 100% and cut `forbidden_top1_rate` from 50% to 16.7%, while gate metrics stayed within run-to-run variance (Claude 6/6, Gemini 5/6 with the same `scope_accuracy` failure). With `RERANKER=bge`, results go to a `-bge` file and are compared against the committed non-reranked baseline. Results and the reranker design are in [`rerankers-explained.md`](rerankers-explained.md).
 
 **Current Docker baselines (2026-12-05, 31 cases including 6 held-out, Gemini pinned to `gemini-3.5-flash-lite`).** Committed in `evals/results/latest-docker.json` and `latest-docker-claude.json`:
 

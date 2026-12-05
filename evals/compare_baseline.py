@@ -9,6 +9,7 @@ Runs automatically at the end of `RUN_EVALS=1 pytest -s`, or on its own:
     python evals/compare_baseline.py                                   # evals/results/latest-docker.json
     python evals/compare_baseline.py evals/results/latest-docker-claude.json
     python evals/compare_baseline.py evals/results/latest-docker.json --against HEAD~2
+    python evals/compare_baseline.py evals/results/latest-docker-claude-bge.json --baseline evals/results/latest-docker-claude.json
 """
 import argparse
 import json
@@ -17,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-LOWER_IS_BETTER = {"forbidden_jira_rate"}
+LOWER_IS_BETTER = {"forbidden_jira_rate", "forbidden_top1_rate"}
 LABEL_FIELDS = ("expect_valid", "expected_jira", "forbidden_jira", "acceptable_standards", "required_standards")
 DECISION_FIELDS = ("got_valid", "shown_jira", "attached_standard")
 BAR_WIDTH = 20
@@ -91,14 +92,17 @@ def describe_flip(old: dict, new: dict) -> str:
     return "; ".join(parts)
 
 
-def print_comparison(results_path: Path, rev: str = "HEAD") -> None:
+def print_comparison(results_path: Path, rev: str = "HEAD", baseline_path: Path | None = None) -> None:
+    """baseline_path: a different results file whose committed version is the baseline (default: results_path)."""
     run = json.loads(results_path.read_text())
-    baseline, source = load_baseline(results_path, rev)
+    baseline, source = load_baseline(baseline_path or results_path, rev)
     title = f"[{run.get('db_target', '?')} | {run.get('llm_provider', 'gemini')}]"
 
     print(f"\n=== Baseline comparison {title} — this run vs {source} ===")
     if baseline is not None and baseline.get("llm_model") != run.get("llm_model"):
         print(f"  Note: baseline model {baseline.get('llm_model', 'unrecorded')} vs this run {run.get('llm_model', 'unrecorded')}; differences may be the model, not your change.")
+    if baseline is not None and baseline.get("reranker", "off") != run.get("reranker", "off"):
+        print(f"  Reranker: baseline {baseline.get('reranker', 'off')} vs this run {run.get('reranker', 'off')}")
     if baseline is None:
         print("  Nothing to compare yet. Commit this results file to make it the baseline.")
         return
@@ -160,8 +164,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Compare an eval results file with its committed baseline.")
     parser.add_argument("results", nargs="?", default="evals/results/latest-docker.json", help="Results JSON from an eval run")
     parser.add_argument("--against", default="HEAD", help="Git revision holding the baseline (default: HEAD)")
+    parser.add_argument("--baseline", type=Path, help="Compare against this results file's committed version instead")
     args = parser.parse_args()
-    print_comparison(Path(args.results), rev=args.against)
+    print_comparison(Path(args.results), rev=args.against, baseline_path=args.baseline)
 
 
 if __name__ == "__main__":
