@@ -26,11 +26,24 @@ Each one catches a failure the other two miss. A perfect answer-relevance score 
 
 | Metric | Inputs | Judged unit | Output |
 | :--- | :--- | :--- | :--- |
-| Context relevance | `query`, `context` (one chunk) | Each chunk, then averaged | 0-1 |
-| Groundedness | `contexts` (all chunks joined), `answer` | Each claim or sentence in the answer, then averaged | 0-1 plus unsupported claims |
-| Answer relevance | `query`, `answer` | The whole answer | 0-1 |
+| Context relevance | `query`, `context` (one chunk) | Each chunk, then averaged | score 0-1 plus reasoning |
+| Groundedness | `contexts` (all chunks joined), `answer` | Each claim or sentence in the answer, then averaged | score 0-1 plus reasoning and unsupported claims |
+| Answer relevance | `query`, `answer` | The whole answer | score 0-1 plus reasoning |
 
 Capture `query`, `contexts` (after any gate or filter) and `answer` for every request, and you can compute all three.
+
+**Judge settings (the same for all three functions).** These are not part of the metric, but every function needs them:
+
+| Parameter | Meaning | In this repo |
+| :--- | :--- | :--- |
+| LLM provider | Which vendor runs the judge (Gemini, Claude, OpenAI) | `provider=` on `ask_llm`, else `$LLM_PROVIDER` |
+| Judge model | The exact model, pinned and recorded with the results | `model=` on `ask_llm` |
+| Temperature or effort | Keep it low for repeatable scores. Claude ignores `temperature`, so use `CLAUDE_EFFORT` | `temperature=` / `CLAUDE_EFFORT` |
+| Criteria (optional) | Extra rubric text, such as "only count DBRE-relevant chunks" | In the prompt |
+
+In TruLens the provider is an object (for example `OpenAI()`) and each feedback function is a method on it. In Ragas you pass a wrapped LLM to the metric. The provider is how the library knows which judge to call.
+
+**Output: score plus chain of reasoning.** Return both. The reasoning lets you audit a surprising score, spot a bad judge, and show a user why an answer was blocked. TruLens exposes this as the `*_with_cot_reasons` variants (`relevance_with_cot_reasons` and so on). In a hand-rolled judge, put the `reasoning` field **before** the `score` field in the Pydantic model, so the model writes its reasoning first and the score follows from it.
 
 Library names, if you don't hand-roll:
 
@@ -80,18 +93,37 @@ from pydantic import BaseModel
 from helper.llm import ask_llm
 
 class Groundedness(BaseModel):
+    reasoning: str                  # first, so the model reasons before it scores
     unsupported_claims: list[str]   # empty list means fully grounded
     score: float                    # 0-1: supported claims / all claims
 
-def judge_groundedness(contexts: list[str], answer: str) -> Groundedness:
+def judge_groundedness(
+    contexts: list[str], answer: str, provider: str | None = None, model: str | None = None
+) -> Groundedness:
     prompt = (
         "CONTEXT:\n" + "\n---\n".join(contexts) + f"\n\nANSWER:\n{answer}\n\n"
         "Split the ANSWER into claims. List any claim the CONTEXT does not support."
     )
-    return ask_llm(prompt, response_schema=Groundedness)
+    return ask_llm(
+        prompt, temperature=0.0, model=model, provider=provider, response_schema=Groundedness
+    )
 ```
 
-Context relevance and answer relevance follow the same shape: a verdict model plus a prompt built from `(query, chunk)` or `(query, answer)`. Check `ask_llm`'s signature in `helper/llm.py` before copying this.
+Context relevance and answer relevance follow the same shape: a verdict model plus a prompt built from `(query, chunk)` or `(query, answer)`. `provider` and `model` are the judge settings from section 1. I haven't run this snippet.
+
+### Libraries or your own functions?
+
+Both are normal practice, and neither depends on the other. The three metrics are ideas, not a TruLens or Ragas feature.
+
+| | TruLens / Ragas | Your own functions |
+| :--- | :--- | :--- |
+| Setup | Fast, with metrics and tracing built in | A prompt and a Pydantic model per metric |
+| Control over the rubric | Limited. You inherit their prompts | Full. You can tune it to DBRE incidents |
+| Transparency | Prompts are inside the library and change between versions | You see and version every prompt |
+| Dependencies | Extra packages, and the API names shift | None beyond what the repo already has |
+| Provider | OpenAI by default in many examples | Any provider through `ask_llm` |
+
+A sensible path: start hand-rolled, which keeps the prompts visible and reuses `ask_llm`. Then run one library on the same rows as a cross-check. If the two disagree a lot, read the reasoning on those rows to see which is wrong. Whichever you pick, calibrate against hand labels, since that matters more than the tooling.
 
 Best practices:
 - Judge **claims**, not the whole answer at once. Sentence-level judging is what makes groundedness reliable.
