@@ -1,3 +1,5 @@
+from datetime import date
+
 from pydantic import BaseModel
 from helper.llm import ask_llm, print_llm, resolve_provider
 from helper.reranker_helper import RERANK_FETCH_K, rerank_hits, reranker_enabled
@@ -15,6 +17,9 @@ from helper.vector_database_helper_gemini import (
     store_vector_object,
 )
 
+# A record not updated for this long gets a staleness warning in Section 1 (about two years)
+STALE_AFTER_DAYS = 730
+
 RUNBOOKS_TABLE = "dba_runbooks"
 STANDARDS_TABLE = "dba_architecture_standards"
 
@@ -23,61 +28,61 @@ SAMPLE_RUNBOOKS = [
         "Aurora MySQL High CPU & InnoDB Lock Wait Contention",
         "Investigate InnoDB row lock waits using performance_schema.data_lock_waits and SHOW ENGINE INNODB STATUS. Often caused by unindexed UPDATE queries or long-running batch jobs blocking OLTP transactions.",
         "aurora-mysql",
-        {"engine": "Aurora MySQL 8.0", "severity": 1, "jira_ref": "DBRE-104"},
+        {"engine": "Aurora MySQL 8.0", "severity": 1, "jira_ref": "DBRE-104", "status": "Resolved", "last_updated": "2026-06-12"},
     ),
     (
         "Aurora Replica Lag Spike During Heavy Read Traffic",
         "Check Aurora ReplicaLag in CloudWatch alongside BufferPoolHitRatio. Triggered by large analytical table scans on reader nodes or heavy DDL replication replay.",
         "aurora-mysql",
-        {"engine": "Aurora MySQL 8.0", "severity": 2, "jira_ref": "DBRE-118"},
+        {"engine": "Aurora MySQL 8.0", "severity": 2, "jira_ref": "DBRE-118", "status": "Resolved", "last_updated": "2025-11-03"},
     ),
     (
         "PostgreSQL Connection Pool Exhaustion (FATAL: remaining connection slots)",
         "Resolve FATAL remaining connection slots are reserved by inspecting pg_stat_activity for idle-in-transaction sessions and routing serverless apps through PgBouncer or AWS RDS Proxy.",
         "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-142"},
+        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-142", "status": "Resolved", "last_updated": "2026-02-20"},
     ),
     (
         "pgvector HNSW Index Build Out-of-Memory Error",
         "When CREATE INDEX USING hnsw fails or spills to disk temp files, increase maintenance_work_mem to at least 1GB for the session before building high-dimensional vector indexes.",
         "postgres",
-        {"engine": "PostgreSQL 17", "severity": 3, "jira_ref": "DBRE-159"},
+        {"engine": "PostgreSQL 17", "severity": 3, "jira_ref": "DBRE-159", "status": "Resolved", "last_updated": "2026-09-08"},
     ),
     (
         "IAM Database Authentication Token Expiration Failure",
         "Verify AWS Secrets Manager rotation permissions and ensure connection pools refresh SSL/TLS IAM auth tokens before the 15-minute expiration window.",
         "security",
-        {"engine": "Multi-Engine", "severity": 2, "jira_ref": "DBRE-171"},
+        {"engine": "Multi-Engine", "severity": 2, "jira_ref": "DBRE-171", "status": "Resolved", "last_updated": "2023-04-02"},
     ),
     (
         "PostgreSQL Missing Relation or Table Does Not Exist (ERROR: relation does not exist)",
         "Check current database connection (SELECT current_database()), active search_path (SHOW search_path), schema ownership, and recent Flyway/Liquibase DDL migration history before triggering PITR restore.",
         "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-184"},
+        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-184", "status": "Resolved", "last_updated": "2024-01-15"},
     ),
     (
         "PostgreSQL Deadlock Detected During Concurrent Batch Updates",
         "Inspect deadlock victim details in postgresql.log, enforce consistent primary-key lock ordering across worker threads, and keep transactions short.",
         "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-192"},
+        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-192", "status": "Open", "last_updated": "2026-10-21"},
     ),
     (
         "PostgreSQL Replication Slot Inactive Causing WAL Disk Bloat",
         "Query pg_replication_slots for active = false with high retained_wal_bytes, drop orphaned logical/physical slots via pg_drop_replication_slot(), and set max_slot_wal_keep_size.",
         "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-205"},
+        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-205", "status": "Resolved", "last_updated": "2025-08-30"},
     ),
     (
         "PostgreSQL Transaction ID Wraparound Warning (autovacuum_freeze_max_age)",
         "Identify tables closest to wraparound via age(relfrozenxid), terminate long-running idle transactions blocking xmin horizon, and run VACUUM FREEZE on high-churn tables.",
         "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-219"},
+        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-219", "status": "Resolved", "last_updated": "2022-07-19"},
     ),
     (
         "Aurora TLS Certificate Verification Failure (sslmode=verify-full)",
         "Download the latest AWS RDS global CA bundle (global-bundle.pem), verify endpoint hostname matches the certificate SAN (avoid raw IP addresses), and set sslrootcert.",
         "security",
-        {"engine": "Aurora PostgreSQL/MySQL", "severity": 2, "jira_ref": "DBRE-231"},
+        {"engine": "Aurora PostgreSQL/MySQL", "severity": 2, "jira_ref": "DBRE-231", "status": "Resolved", "last_updated": "2026-05-04"},
     ),
 ]
 
@@ -88,6 +93,7 @@ SAMPLE_STANDARDS = [
         "Database Connectivity",
         {
             "standard_id": "STD-CONN-01",
+            "last_updated": "2026-03-01",
             "owner": "Core DBRE",
             "confluence_url": "https://internal.corp",
         },
@@ -98,6 +104,7 @@ SAMPLE_STANDARDS = [
         "Performance Tuning",
         {
             "standard_id": "STD-PERF-02",
+            "last_updated": "2025-09-15",
             "owner": "Core DBRE",
             "confluence_url": "https://internal.corp",
         },
@@ -108,6 +115,7 @@ SAMPLE_STANDARDS = [
         "Network",
         {
             "standard_id": "STD-NET-03",
+            "last_updated": "2023-02-10",
             "owner": "Cloud Infrastructure",
             "confluence_url": "https://internal.corp",
         },
@@ -118,6 +126,7 @@ SAMPLE_STANDARDS = [
         "Backup and Recovery",
         {
             "standard_id": "STD-BKP-04",
+            "last_updated": "2026-07-22",
             "owner": "Core DBRE",
             "confluence_url": "https://internal.corp",
         },
@@ -128,6 +137,7 @@ SAMPLE_STANDARDS = [
         "Security",
         {
             "standard_id": "STD-SEC-05",
+            "last_updated": "2024-06-30",
             "owner": "Database Security",
             "confluence_url": "https://internal.corp",
         },
@@ -292,7 +302,27 @@ def _meta_parts(meta: dict, keys: tuple[str, ...]) -> str:
     return " | ".join(f"{k}: {meta[k]}" for k in keys if meta.get(k) not in (None, ""))
 
 
-def format_internal_references(matched_standard: dict | None, verified_jiras: list[dict]) -> str:
+def staleness_warnings(meta: dict, today: date | None = None) -> list[str]:
+    """Flags records the reader should double-check: tickets still open and records not updated for years."""
+    today = today or date.today()
+    warnings = []
+    if str(meta.get("status", "")).lower() == "open":
+        warnings.append("ticket still open, so the fix may not be confirmed")
+    raw = meta.get("last_updated")
+    if raw:
+        try:
+            age_days = (today - date.fromisoformat(raw)).days
+        except ValueError:
+            warnings.append(f"last_updated {raw!r} is not a valid date")
+        else:
+            if age_days > STALE_AFTER_DAYS:
+                warnings.append(f"last updated {age_days // 365} years ago ({raw})")
+    return warnings
+
+
+def format_internal_references(
+    matched_standard: dict | None, verified_jiras: list[dict], today: date | None = None
+) -> str:
     """Section 1: the gate-approved playbook and tickets, shown as stored. Nothing here is LLM-written,
     so an obsolete runbook looks obsolete instead of being blended into fluent advice."""
     lines = ["=== SECTION 1: INTERNAL REFERENCES (shown as stored, not rewritten) ==="]
@@ -308,6 +338,7 @@ def format_internal_references(matched_standard: dict | None, verified_jiras: li
         details = _meta_parts(meta, ("owner", "status", "last_updated"))
         if details:
             lines.append(f"  {details}")
+        lines.extend(f"  WARNING: {w}" for w in staleness_warnings(meta, today))
         lines.append(f'  "{matched_standard["content"]}"')
     else:
         lines.append("\nNo matching playbook.")
@@ -319,6 +350,7 @@ def format_internal_references(matched_standard: dict | None, verified_jiras: li
             details = _meta_parts(meta, ("engine", "severity", "status", "last_updated"))
             if details:
                 lines.append(f"  {details}")
+            lines.extend(f"  WARNING: {w}" for w in staleness_warnings(meta, today))
             lines.append(f'  "{item["content"]}"')
     else:
         lines.append("\nNo matching ticket.")

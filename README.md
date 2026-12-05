@@ -61,14 +61,14 @@ flowchart TD
 
 ### RAG Pipeline (`vectordb_rag_troubleshooting.py`)
 1. **Retrieve from two collections:**
-   - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine` and `severity` metadata), top 3 results.
-   - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner` and `confluence_url` metadata), top 3 results. Playbook similarity scores sit in a narrow band, so the right playbook is often not the top hit; the gate picks at most one.
+   - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine`, `severity`, `status` and `last_updated` metadata), top 3 results.
+   - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner`, `last_updated` and `confluence_url` metadata), top 3 results. Playbook similarity scores sit in a narrow band, so the right playbook is often not the top hit; the gate picks at most one.
 2. **Three-tier Pydantic gate (`RelevanceCheck`)**, on the selected LLM provider (Gemini at `temperature=0.0`; Claude at `CLAUDE_EFFORT`, since current Claude models don't accept `temperature`):
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
    - `relevant_standard_id`: picks the one candidate playbook whose own text names the symptom's category, or none. It judges by the categories a playbook lists, not by general relatedness.
    - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
 3. **Two separate sections, never blended:**
-   - **Section 1, internal references:** the gate-approved playbook and tickets printed as stored (ID, title, link, metadata and the excerpt verbatim). The LLM does not rewrite them, so an obsolete runbook looks obsolete. If nothing matched, it says `No matching ticket or runbook found.`
+   - **Section 1, internal references:** the gate-approved playbook and tickets printed as stored (ID, title, link, metadata and the excerpt verbatim). The LLM does not rewrite them, so an obsolete runbook looks obsolete. It also warns about tickets that are still open and records not updated for about two years (`STALE_AFTER_DAYS`). If nothing matched, it says `No matching ticket or runbook found.`
    - **Section 2, AI guidance:** a separate LLM call that receives the symptom only, with no internal documents, labelled as general knowledge that is not verified against internal sources. The two views are independent, so you can compare them.
 
 When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).

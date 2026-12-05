@@ -39,8 +39,8 @@ python two_step_workflows.py
 tail -f gemini_telemetry.log       # all LLM/embedding telemetry goes here, not stdout
 ```
 
-To re-seed the standards after editing `SAMPLE_STANDARDS`, drop the table so it is repopulated on the next run:
-`docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"`
+To re-seed after editing `SAMPLE_RUNBOOKS` or `SAMPLE_STANDARDS` (text or metadata), drop the table so it is repopulated on the next run. Seeding only happens when a store is empty, so existing stores keep their old metadata until re-seeded:
+`docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_runbooks, dba_architecture_standards;"`
 
 Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem` (resolved from the repo root, override with `AURORA_SSL_ROOT_CERT`). Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`. The Aurora day-2 labs, FinOps (stop/start/destroy) and IAM AssumeRole docs live in the separate `cloud-db-terraform` repo, not here.
 
@@ -63,6 +63,6 @@ Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fet
 **RAG flow** (`run_multi_table_rag`):
 1. Hybrid search on `dba_runbooks` (past Jira fixes, `jira_ref` metadata) and a dense top-3 search on `dba_architecture_standards` (playbooks with `standard_id` and `confluence_url` metadata). `retrieve_and_gate()` does steps 1–2 without printing; the evals call it directly. With `RERANKER=bge` (`helper/reranker_helper.py`), runbooks are over-fetched (`RERANK_FETCH_K`, 9) and a local cross-encoder (`BAAI/bge-reranker-v2-m3`, pinned revision, lazily imported optional dependency) reorders them to the top 3; playbooks are not reranked because both tested models ranked them worse than vector search (`docs/rerankers-explained.md`).
 2. A `RelevanceCheck` Pydantic gate decides three things: `is_valid_db_issue` (rejects off-topic queries), `relevant_standard_id` (at most one of the 3 candidate playbooks), and `relevant_jira_ids` (drops false-positive tickets).
-3. The answer has two separate sections and the model never blends them. Section 1 (internal references) prints the gate-approved playbook and tickets verbatim (`format_internal_references()`: ID, title, link, metadata, excerpt), with no LLM rewriting. Section 2 (AI guidance) is a separate LLM call that receives the symptom only (`build_guidance_prompt()`), so a stale runbook can't leak into it, and it is labelled as unverified general knowledge.
+3. The answer has two separate sections and the model never blends them. Section 1 (internal references) prints the gate-approved playbook and tickets verbatim (`format_internal_references()`: ID, title, link, metadata, excerpt), with no LLM rewriting, plus `staleness_warnings()` for open tickets and records whose `last_updated` is older than `STALE_AFTER_DAYS` (730). Section 2 (AI guidance) is a separate LLM call that receives the symptom only (`build_guidance_prompt()`), so a stale runbook can't leak into it, and it is labelled as unverified general knowledge.
 
 `ensure_tables_ready()` seeds `SAMPLE_RUNBOOKS` (after asking the user) and `SAMPLE_STANDARDS` (automatically), and only when a store is empty.
