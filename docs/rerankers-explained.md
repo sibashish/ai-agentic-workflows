@@ -1,6 +1,6 @@
 # Rerankers: what they are and how one would fit this repo
 
-> **Status:** this repo has an LLM reranker today (`hybrid_rerank`). A cross-encoder reranker (for example `bge-reranker`) is a **proposed** addition; the code in sections 5 and 6 marked *proposed* does not exist yet. Section 4 explains why it is worth testing and, just as important, what it will not fix.
+> **Status:** this repo has an LLM reranker today (`hybrid_rerank`). A cross-encoder reranker (for example `bge-reranker`) is a **proposed** addition; the code in sections 5 and 6 marked *proposed* does not exist yet. Section 4 explains why it is worth testing and what it will not fix, and section 7 covers where the model comes from and how it is installed.
 
 ## 1. What is a reranker?
 
@@ -73,7 +73,7 @@ The RAG flow itself (`retrieve_and_gate()`) does **not** use it: it calls `searc
 | Rate limits | Counts against Gemini's free tier (15 requests/minute on `flash-lite`) | None |
 | Repeatability | Varies between runs; we saw even `temperature=0.0` gates move 2–3 cases | Deterministic: same input, same score |
 | Output | An ordering only | A numeric score per item, usable for cut-offs |
-| Setup | Nothing | `sentence-transformers` + PyTorch + a ~1–2 GB model download |
+| Setup | Nothing | `sentence-transformers` + PyTorch + a one-time model download (section 7) |
 
 Our evals already showed that the LLM-driven steps are the unstable ones, so adding a deterministic, free scoring step before the gate is attractive. A cross-encoder also keeps the LLM for what only it can do: the typed decisions in the gate.
 
@@ -196,11 +196,52 @@ RUN_EVALS=1 RERANKER=bge pytest -s           # same 31 cases, with the reranker
 RUN_EVALS=1 pytest -s                        # baseline, without it
 ```
 
-**Check first:** this repo's virtual environment runs Python 3.15. I haven't verified that PyTorch publishes wheels for 3.15 yet; if it doesn't, the reranker needs a separate Python 3.12 or 3.13 environment. A two-minute check before any coding: `pip download torch --no-deps -d <empty dir>`.
+**Install compatibility.** The virtual environment runs Python 3.15. A dry run on 2026-12-04 (`pip install --dry-run --only-binary=:all: sentence-transformers`) resolved to prebuilt `cp315` arm64 wheels for `torch 2.15.0`, `numpy`, `scipy` and `scikit-learn`, adding about 40 new packages and changing none of the packages already installed. That proves the dependencies resolve, not that the model loads: the first real check is the smoke test in section 7.
 
 **How to judge whether it helped.** Because a cross-encoder is deterministic, the reranker itself adds no run-to-run noise; only the downstream gate does. Compare the two runs on: (1) a new "expected ticket ranked first" rate, (2) `forbidden_jira_rate`, (3) the gate metrics, and (4) the held-out `hold-*` cases. Repeat the gate runs 2–3 times per side, as with any gate change.
 
-## 7. Other techniques for keeping answers accurate
+## 7. Model weights and Hugging Face
+
+Gemini and Claude run on the provider's servers and are reached with an API key. A cross-encoder runs on the local machine, so two separate things have to be present: the **code** that executes the model, and the model's **weights** (the trained parameters, stored as files).
+
+**Hugging Face Hub** is the main hosting platform for open models. Each model has a repository holding its weights (typically `safetensors` files), tokenizer and config. BAAI publishes the `bge-reranker-*` models there, for example `BAAI/bge-reranker-base`. Three Python libraries are involved:
+
+| Library | Role |
+| :--- | :--- |
+| `sentence-transformers` | The `CrossEncoder` class the helper calls; the only one the repo imports directly |
+| `transformers` | Defines the model architectures and runs them on PyTorch |
+| `huggingface_hub` | Downloads files from the Hub and manages the local cache |
+
+**Installation and first run**
+
+1. `pip install sentence-transformers` installs the code and its dependencies, including PyTorch. It does **not** install any model.
+2. The first `CrossEncoder("BAAI/bge-reranker-base")` call downloads the weights from the Hub. This is a one-time download, estimated at 1–2 GB (not measured here; `bge-reranker-v2-m3` is larger).
+3. Files are cached under `~/.cache/huggingface/` (relocate with `HF_HOME`). Later runs load from disk.
+
+**Properties that matter for this repo**
+
+- **Authentication:** none. The bge rerankers are public models, so no Hugging Face account or token is needed.
+- **Offline use:** after the first download the model runs with no network access. `HF_HUB_OFFLINE=1` enforces that, which is useful on a demo machine or in CI. A fresh machine or an empty CI cache must download the weights again, so warm the cache beforehand.
+- **Cost and limits:** inference is local, so there are no API calls, quotas or per-query charges. This is the practical difference from the Gemini-based reranker, which counts against the free tier's 15 requests per minute.
+- **Resources:** the larger v2-m3 model (about 568M parameters) needs a few GB of RAM; `bge-reranker-base` is smaller and sufficient for a corpus of this size. Scoring about nine pairs per query should be fast once the model is loaded, but latency has not been measured here.
+- **Reproducibility:** the weights are part of the system under test, in the same way the Gemini model is. Pin the model name and the Hub `revision` (a commit hash), and record both in the eval results next to `llm_model`, so a later model update cannot silently change a baseline.
+- **Safety:** load the model without `trust_remote_code=True` (the bge rerankers do not need it); that flag executes code from the model repository.
+- **Repo impact:** the cache lives outside the repository, so nothing needs adding to `.gitignore`. The dependency should stay optional and lazily imported (as in section 5), so installs and the existing demo work without it.
+
+**Smoke test before touching the repo code** (downloads the model, then scores one relevant and one irrelevant pair; the relevant pair should score clearly higher):
+
+```bash
+python -c "
+from sentence_transformers import CrossEncoder
+m = CrossEncoder('BAAI/bge-reranker-base')
+print(m.predict([
+    ('lock wait timeout on MySQL', 'Investigate InnoDB row lock waits using performance_schema.data_lock_waits'),
+    ('lock wait timeout on MySQL', 'Best pizza recipe in New York'),
+]))
+"
+```
+
+## 8. Other techniques for keeping answers accurate
 
 A reranker is one tool among several. They fix different failures:
 
@@ -219,10 +260,10 @@ A reranker is one tool among several. They fix different failures:
 
 **How they stack.** Retrieval gets the right items into the pool (hybrid search, metadata filters), reranking orders the pool, the gate decides what is allowed in, citation limits keep the answer grounded, and evals tell you whether any of it worked. Skipping the evals is the most expensive shortcut: without them, a change like the technology-aware playbook rule looks like an improvement on the case it was written for and a regression on the cases it wasn't.
 
-## 8. Suggested order of work
+## 9. Suggested order of work
 
-1. Check PyTorch on the repo's Python version.
+1. Run the smoke test in section 7 (dependency resolution has already been checked).
 2. Build `reranker_helper.py` and the `retrieve_and_gate()` change behind `RERANKER=bge`.
-3. Add the `reranker` field and the "expected ticket ranked first" metric to the eval, and regenerate the baselines on the same 31 cases.
+3. Add the `reranker` and model-revision fields and the "expected ticket ranked first" metric to the eval, and regenerate the baselines on the same 31 cases.
 4. Run with and without it, 2–3 gate runs each, and record the result in `docs/llm-evals-guide.md` whether it helps or not.
 5. Decide on the engine metadata filter, which is the likelier fix for wrong-engine tickets.
