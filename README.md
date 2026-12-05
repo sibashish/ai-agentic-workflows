@@ -100,49 +100,21 @@ When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` 
 
 To plug in another vector database (Qdrant, Weaviate, OpenSearch, …), see [`docs/how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md).
 
-## 3-Way Retrieval Benchmark (`benchmark_rag.py`)
+## Retrieval Benchmark
 
-`benchmark_rag.py` runs the RAG agent's exact retrieval path against **Docker pgvector, AWS Aurora and Pinecone** for five queries:
-- Postgres connection-slot exhaustion
-- MySQL lock wait timeout
-- HNSW build out of memory
-- Aurora SSL verify failure
-- An off-topic pizza question (a negative control)
+The 3-way retrieval benchmark (Docker pgvector, AWS Aurora and Pinecone) moved to the separate `ai-benchmarks` repo (`vectordb-speed/`). It is self-contained, and the 2026-12-03 results are kept there.
 
-Each query runs 3 times. For each backend and query, the script reports average and max latency for the combined runbook (hybrid, top 3) and standard (dense, top 1; the RAG agent now retrieves the top 3) searches, plus the top Jira and standard hit with its score. Latency includes the Gemini embedding call for each search.
+**Results of the 2026-12-03 run** (5 queries x 3 runs each, from a laptop; one runbook search plus one dense playbook search per run; the runbook search is hybrid, and dense on Pinecone):
 
-```bash
-python benchmark_rag.py   # all three backends must be reachable
-```
+| Backend | Setup | Mean latency (ms) | Slowest of 3 runs (ms) |
+| :--- | :--- | ---: | ---: |
+| `docker` | Local PostgreSQL 17 + pgvector | 531.3 | 773.4 |
+| `pinecone` | Serverless, `aws/us-east-1` | 1384.7 | 2007.8 |
+| `aurora` | Aurora PostgreSQL, `db.t4g.medium`, `us-east-1`, `verify-full` TLS, no connection pooling | 4731.6 | 4966.6 |
 
-**Latest results (2026-12-03):** run from a laptop against local Docker, Aurora `db.t4g.medium` in `us-east-1`, and Pinecone Serverless in `aws/us-east-1`.
+All three backends returned the same top ticket and the same top playbook for every query. Their similarity scores are on different scales, so compare which document ranks first, not the numbers.
 
-| Query | Target | Avg (ms) | Max (ms) | Top Jira (Score) | Top Std (Score) |
-| :--- | :--- | ---: | ---: | :--- | :--- |
-| `FATAL: remaining connection slots are reserved…` | docker | 613.87 | 773.36 | DBRE-142 (0.4308) | STD-SEC-05 (0.7701) |
-| | aurora | 4848.95 | 4966.62 | DBRE-142 (0.4308) | STD-SEC-05 (0.7813) |
-| | pinecone | 1577.56 | 2007.80 | DBRE-142 (0.8616) | STD-SEC-05 (0.7701) |
-| `ERROR 1205 (HY000): Lock wait timeout exceeded…` | docker | 550.39 | 575.31 | DBRE-192 (0.4188) | STD-PERF-02 (0.7713) |
-| | aurora | 4753.72 | 4849.69 | DBRE-192 (0.4188) | STD-PERF-02 (0.7849) |
-| | pinecone | 1396.96 | 1420.89 | DBRE-192 (0.8377) | STD-PERF-02 (0.7713) |
-| `CREATE INDEX using hnsw fails with out of memory` | docker | 495.12 | 499.98 | DBRE-159 (0.4611) | STD-PERF-02 (0.7659) |
-| | aurora | 4726.10 | 4803.87 | DBRE-159 (0.4611) | STD-PERF-02 (0.7741) |
-| | pinecone | 1313.83 | 1352.25 | DBRE-159 (0.9221) | STD-PERF-02 (0.7659) |
-| `SSL certificate verify failed on Aurora endpoint` | docker | 489.07 | 494.65 | DBRE-231 (0.4432) | STD-SEC-05 (0.8124) |
-| | aurora | 4639.41 | 4707.28 | DBRE-231 (0.4432) | STD-SEC-05 (0.8246) |
-| | pinecone | 1326.88 | 1357.19 | DBRE-231 (0.8863) | STD-SEC-05 (0.8124) |
-| `What is the best pizza recipe in New York?` *(off-topic)* | docker | 508.10 | 547.72 | DBRE-104 (0.3285) | STD-PERF-02 (0.6767) |
-| | aurora | 4689.87 | 4718.70 | DBRE-104 (0.3285) | STD-PERF-02 (0.6702) |
-| | pinecone | 1308.42 | 1397.05 | DBRE-104 (0.6571) | STD-PERF-02 (0.6767) |
-
-The raw output, full dense rankings and per-backend averages are in [`docs/benchmark-results-2026-12-03.md`](docs/benchmark-results-2026-12-03.md).
-
-**What the numbers show:**
-- **All three backends return the same top hit for every query.** Retrieval quality doesn't depend on which backend you use.
-- **The off-topic query still scores high.** Its top standard scores ~0.67–0.68, against 0.77–0.82 for real incidents, so the gap a score threshold would have to separate is only about 0.1. On Pinecone (dense only), even its top Jira match scores 0.66. This is why the `RelevanceCheck` gate exists.
-- **Jira scores aren't comparable across backends.** Docker and Aurora report a `hybrid` score: an `alpha=0.5` blend of cosine similarity and `ts_rank_cd`, which is near zero for symptoms written in plain prose. Pinecone reports pure cosine similarity.
-- **Vector search alone can pick the wrong playbook.** The connection-slot query retrieves STD-SEC-05 rather than STD-CONN-01, which is another case for the gate.
-- **Latency includes Gemini embedding calls**, two per run. Docker's ~0.5s is mostly the embedding calls. Aurora's ~4.7s is mostly opening a new verify-full TLS connection over the internet for each search.
+These latencies include one Gemini embedding call per search and no connection pooling, and the laptop sits far from the cloud backends, so they show relative order, not database speed. The `ai-benchmarks` version warms the embedding cache first, so its numbers are not comparable with these.
 
 ## Gate Evals (`evals/`)
 
@@ -213,7 +185,6 @@ Details, the full metric list and step-by-step run instructions are in [`docs/ll
 ```text
 ai-agentic-workflows/
 ├── vectordb_rag_troubleshooting.py   # Multi-table guardrailed RAG agent + backend dispatchers (--db-target)
-├── benchmark_rag.py                  # 3-way retrieval latency/relevance benchmark
 ├── pinecone_operations_demo.py       # 7-step Pinecone CRUD lifecycle demo on a temporary sandbox index
 ├── vectordb_semantic_search.py       # pgvector seeding + interactive semantic error lookup
 ├── two_step_workflows.py             # Multi-step prompt chaining with Pydantic schemas
@@ -278,7 +249,6 @@ python vectordb_rag_troubleshooting.py --db-target docker --reranker bge        
 
 ### 3. Other Workflows
 ```bash
-python benchmark_rag.py             # 3-way benchmark
 python pinecone_operations_demo.py  # Pinecone lifecycle demo (creates & drops dbre-demo-sandbox)
 python vectordb_semantic_search.py  # Semantic search on local pgvector
 python two_step_workflows.py        # Prompt-chaining workflows
@@ -390,11 +360,10 @@ kubectl exec -it -n database-ops dbre-ops-toolbox -- python3 /opt/dbre/db_connec
 | Guide | Topic |
 | :--- | :--- |
 | [`rag-architecture-blueprint.md`](docs/rag-architecture-blueprint.md) | RAG architecture design |
-| [`llm-evals-guide.md`](docs/llm-evals-guide.md) | What LLM evals are, their components, and how this repo's gate eval works |
-| [`rerankers-explained.md`](docs/rerankers-explained.md) | Reranker types, the bge cross-encoder for Jira candidates (design, results, Hugging Face setup), and other accuracy techniques |
+| [`llm-evals-guide.md`](docs/llm-evals-guide.md) | How this repo's gate eval works, the lessons learned, and how to run it step by step |
+| [`rerankers-explained.md`](docs/rerankers-explained.md) | the bge cross-encoder for Jira candidates (design, results, Hugging Face setup), and other accuracy techniques |
 | [`claude_code_cheatsheet.md`](docs/claude_code_cheatsheet.md) | Claude Code setup, commands, techniques, parallel work, MCP and GitHub |
 | [`how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md) | Adapter pattern for new vector backends |
-| [`pinecone-vectordb-architecture-and-operations.md`](docs/pinecone-vectordb-architecture-and-operations.md) | Pinecone architecture & operations |
 | [`terraform-aurora-pgvector-runbook.md`](docs/terraform-aurora-pgvector-runbook.md) | End-to-end Aurora provisioning runbook |
 | Aurora day-2 labs, FinOps (stop/start/destroy) and IAM AssumeRole guidance | Moved to the separate `cloud-db-terraform` repo. They run against the cluster this repo's `terraform/` creates. |
 | [`docker-dbre-toolbox-and-cicd.md`](docs/docker-dbre-toolbox-and-cicd.md) | Toolbox image & CI/CD pipeline |

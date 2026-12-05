@@ -1,297 +1,10 @@
-# LLM Evals: A Practical Guide
+# LLM Evals: how this repo does it
 
-A short reference on what evals are, where they fit, how they're built, and how this repo does it (`evals/`).
-
----
-
-## 1. What are evals?
-
-**Evals are automated tests for LLM systems.** You run a fixed set of inputs through your system, score the outputs, and track the scores over time.
-
-They differ from unit tests in two ways:
-
-| Unit tests | Evals |
-| :--- | :--- |
-| Deterministic: same input gives the same output | Non-deterministic: the LLM's output varies between runs |
-| Pass/fail per case | **Aggregate metrics** (accuracy, recall, rate) against thresholds |
-| "Is the code correct?" | "Is the system *good enough*, and did it get better or worse?" |
-
-Without evals, every prompt tweak, model swap, or retrieval change is judged by trying a few queries by hand. With evals, you get a number before and after the change.
+How the gate eval in `evals/` works, what it found, and how to run it. It covers this repo only; general eval concepts are not repeated here.
 
 ---
 
-## 2. Where evals fit in the AI lifecycle
-
-| Stage | What evals do there |
-| :--- | :--- |
-| **Prototype** | A small golden set (20–50 cases) shows whether the approach works at all |
-| **Development** | Measures every change: prompts, chunking, embeddings, `top_k`, hybrid `alpha`, rerankers |
-| **Model selection** | Compares models on *your* task (accuracy, latency, cost), e.g. Gemini vs Claude |
-| **CI / regression** | Runs on every PR; fails the build if a metric drops below its threshold |
-| **Release** | Gives you a signed-off baseline for the version you ship |
-| **Production** | Online evals: sample live traffic, score it (often with an LLM judge), watch for drift |
-
-**Rule of thumb:** build the eval *before* you start optimizing. Otherwise you can't tell whether an "improvement" improved anything.
-
----
-
-## 3. Kinds of evals
-
-**By what you test**
-- **Component evals** test one stage in isolation: retrieval only (did the right doc come back?) or the gate only (did it reject off-topic queries?). They're fast, cheap, and easy to debug.
-- **End-to-end evals** test the final answer: is it correct, grounded, and properly cited? These are closer to what users see, but harder to score.
-
-**By who scores**
-
-| Scorer | Use for | Trade-off |
-| :--- | :--- | :--- |
-| **Code / deterministic** (exact match, set overlap, regex, schema valid) | IDs, labels, classifications, structured output | Cheap, reliable; can't judge free text |
-| **LLM-as-judge** (another LLM grades the output against a rubric) | Faithfulness, helpfulness, tone, completeness | Scales to free text; has its own biases and cost |
-| **Human review** | Building and auditing the golden set; calibrating the judge | Most accurate; slow and expensive |
-
-Prefer code scorers wherever the output can be made structured. This repo's gate returns a Pydantic `RelevanceCheck`, so every metric is a simple set comparison.
-
-**By when**
-- **Offline:** against a golden dataset, before shipping.
-- **Online:** against live traffic, after shipping (no ground truth, so mostly LLM-judge and user feedback).
-
----
-
-## 4. Architecture: the components
-
-```mermaid
-flowchart LR
-    A[Golden dataset<br/>inputs + expected outputs] --> B[Runner<br/>calls system under test]
-    B --> C[System under test<br/>retrieval / gate / full RAG]
-    C --> D[Scorers<br/>code checks, LLM judge]
-    D --> E[Aggregator<br/>metrics per run]
-    E --> F{Thresholds}
-    F -->|pass/fail| G[CI / pytest]
-    E --> H[Results store<br/>JSON, LangSmith, MLflow]
-    H --> I[Compare runs<br/>baseline vs change]
-```
-
-| Component | What it is | Knobs to tweak |
-| :--- | :--- | :--- |
-| **Golden dataset** | Inputs with expected outputs and labels | Size (start 25–50, grow to 100s); coverage of groups (normal, edge, adversarial, off-topic); add every production failure as a new case |
-| **Runner** | Loops over cases and calls the system | Parallelism; retries; number of repeats per case for variance; which backend/model to target |
-| **System under test** | The function being evaluated | Expose a clean, non-interactive function (e.g. `retrieve_and_gate()`), not a CLI |
-| **Scorers** | Turn one output into numbers | Exact vs fuzzy matching; judge model and rubric; partial credit |
-| **Aggregator** | Turns per-case scores into metrics | Which metrics; per-group breakdowns; confidence (repeat runs) |
-| **Thresholds** | The pass/fail line per metric | Start from the baseline, tighten as the system improves; never loosen silently to make a test pass |
-| **Results store** | Saved runs for comparison | Plain JSON in git, or a tracker (LangSmith, MLflow, Braintrust) |
-
----
-
-## 5. The functions you write
-
-A minimal eval harness needs about five functions. The examples below are simplified from `evals/test_triage_gate.py`.
-
-### 5.1 Load the golden set
-
-```python
-import json
-from pathlib import Path
-
-def load_cases(path: Path) -> list[dict]:
-    return json.loads(path.read_text())
-```
-
-A case looks like:
-
-```json
-{
-  "id": "bench-q2",
-  "group": "cross_engine",
-  "query": "ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction",
-  "expect_valid": true,
-  "expected_jira": ["DBRE-104"],
-  "forbidden_jira": ["DBRE-192"],
-  "acceptable_standards": ["STD-PERF-02"],
-  "required_standards": ["STD-PERF-02"]
-}
-```
-
-Labels to include: the input, the expected output, and anything that would be a **known-bad** output (`forbidden_jira`). Negative labels catch errors that recall alone misses.
-
-### 5.2 Run one case
-
-Call the system and record everything you'll need for scoring and debugging.
-
-```python
-from vectordb_rag_troubleshooting import retrieve_and_gate
-
-def run_case(case: dict, target: str) -> dict:
-    hits, standard, gate = retrieve_and_gate(case["query"], vectordb_type=target)
-    retrieved = [h["metadata"].get("jira_ref") for h in hits]
-    return {
-        **case,
-        "got_valid": gate.is_valid_db_issue,
-        "retrieved_jira": retrieved,
-        "shown_jira": [j for j in gate.relevant_jira_ids if j in retrieved],
-    }
-```
-
-### 5.3 Score
-
-Small, pure functions, one per metric.
-
-```python
-def rate(hits: int, total: int) -> float:
-    return round(hits / total, 4) if total else 1.0
-
-def jira_recall(rows: list[dict]) -> float:
-    rows = [r for r in rows if r["expected_jira"]]
-    return rate(sum(set(r["expected_jira"]) <= set(r["shown_jira"]) for r in rows), len(rows))
-
-def forbidden_rate(rows: list[dict]) -> float:
-    rows = [r for r in rows if r["forbidden_jira"]]
-    return rate(sum(bool(set(r["forbidden_jira"]) & set(r["shown_jira"])) for r in rows), len(rows))
-```
-
-### 5.4 Aggregate, save, report
-
-Compute all metrics once, write them to disk, and print the misses so a failure is explainable.
-
-```python
-def summarize(rows: list[dict]) -> dict:
-    return {
-        "scope_accuracy": rate(sum(r["expect_valid"] == r["got_valid"] for r in rows), len(rows)),
-        "jira_recall": jira_recall(rows),
-        "forbidden_jira_rate": forbidden_rate(rows),
-    }
-```
-
-### 5.5 Assert thresholds (pytest)
-
-Run the expensive part once (`scope="module"`), then assert each metric separately so the report shows exactly which one failed.
-
-```python
-import pytest
-
-THRESHOLDS = {"scope_accuracy": 0.95, "jira_recall": 0.80, "forbidden_jira_rate": 0.10}
-
-@pytest.fixture(scope="module")
-def metrics():
-    rows = [run_case(c, "docker") for c in load_cases(GOLDEN_FILE)]
-    return summarize(rows)
-
-def test_jira_recall(metrics):
-    assert metrics["jira_recall"] >= THRESHOLDS["jira_recall"]
-
-def test_forbidden_jira_rate(metrics):
-    assert metrics["forbidden_jira_rate"] <= THRESHOLDS["forbidden_jira_rate"]
-```
-
-### 5.6 (Optional) LLM-as-judge scorer
-
-For free-text answers, ask a model to grade against a rubric and return structured output. This uses the repo's `ask_gemini` with a Pydantic schema:
-
-```python
-from pydantic import BaseModel
-from helper.gemini_helper import ask_gemini
-
-class FaithfulnessVerdict(BaseModel):
-    is_faithful: bool          # every claim is supported by the context
-    unsupported_claims: list[str]
-    cites_only_allowed_ids: bool
-
-def judge_faithfulness(answer: str, context: str, allowed_ids: list[str]) -> FaithfulnessVerdict:
-    prompt = (
-        f"CONTEXT:\n{context}\n\nALLOWED IDS: {allowed_ids}\n\nANSWER:\n{answer}\n\n"
-        "Is every factual claim in the ANSWER supported by the CONTEXT? "
-        "Does it cite only ALLOWED IDS? List any unsupported claims."
-    )
-    return ask_gemini(
-        prompt=prompt,
-        system_instruction="You are a strict evaluator. Judge only against the given context.",
-        temperature=0.0,
-        response_schema=FaithfulnessVerdict,
-    )
-```
-
-Judge tips:
-- Ask for **binary or small-scale** verdicts (yes/no, 1–3), not 1–10 scores.
-- Ask for **reasons** (e.g. `unsupported_claims`) so you can audit the judge.
-- **Calibrate**: hand-label 20–30 outputs and check the judge agrees with you before trusting it.
-- Use a **different or stronger model** than the one being judged where possible, to reduce self-preference bias.
-
----
-
-## 6. Common RAG metrics
-
-| Stage | Metric | Question it answers |
-| :--- | :--- | :--- |
-| Retrieval | Recall@k / hit rate | Is the right document in the top k? |
-| Retrieval | Precision@k, MRR, nDCG | How high is it ranked? How much noise is retrieved? |
-| Gate / filter | Scope accuracy | Are off-topic queries rejected and real ones accepted? |
-| Gate / filter | Forbidden rate | Do known-wrong documents leak through? |
-| Gate / filter | Precision **and** recall of what it keeps | Is what it keeps correct? Does it keep everything it should? |
-| Generation | Faithfulness / groundedness | Is every claim supported by the retrieved context? |
-| Generation | Answer relevance / correctness | Does it answer the question? Does it match the reference? |
-| Generation | Citation accuracy | Are the cited IDs/URLs real and allowed? |
-| Operational | Latency (p50/p95), cost per query, fallback rate | Is it fast and cheap enough? |
-
-Separate retrieval metrics from generation metrics. If the final answer is wrong, you need to know whether retrieval missed the doc or the LLM ignored it.
-
-### Evals vs the RAG triad
-
-These are not the same thing. **Evals** is the umbrella for any systematic testing: test cases, a scoring method and thresholds. The **RAG triad** (context relevance, groundedness, answer relevance) is one specific set of three LLM-judged metrics you can use inside evals. See `rag-triad-explained.md`. ("Triage" is not an eval term. It is this repo's name for the DBRE incident flow, which is why the eval file is `test_triage_gate.py`.)
-
-| | This repo's current evals | RAG triad |
-| :--- | :--- | :--- |
-| What it checks | The gate's decisions: scope, which Jira IDs and playbook to keep | Context quality, answer faithfulness, whether the answer is on-topic |
-| How it scores | Compares against golden labels in `triage_golden.json` | An LLM judge reads the text and scores it |
-| Needs labels | Yes, expected IDs per case | No, reference-free |
-| Covers the final answer | No | Yes (groundedness and answer relevance) |
-| Cost | The gate LLM call, plus embeddings | Extra judge LLM calls |
-
-They complement each other. Label-based evals are cheap and exact but only test what you labeled. The triad judges free text where no label exists, but its scores are noisier and need calibrating against hand labels. The gap in this repo is that nothing evaluates the synthesized answer yet.
-
----
-
-## 7. Libraries
-
-**You don't need a special library.** This repo's evals use only `pytest` plus the existing project code:
-
-```bash
-source .venv/bin/activate
-pip install -r requirements.txt     # includes pytest==9.2.0
-```
-
-Frameworks become useful as the eval grows: ready-made metrics, dashboards, dataset versioning, run comparison. All are optional:
-
-| Library | What it adds | Install |
-| :--- | :--- | :--- |
-| **Ragas** | RAG-specific metrics (faithfulness, context precision/recall, answer relevance) | `pip install ragas` |
-| **DeepEval** | Pytest-style LLM test cases with built-in judge metrics | `pip install deepeval` |
-| **LangSmith** | Tracing, datasets, experiments, side-by-side run comparison (hosted) | `pip install langsmith` + `LANGSMITH_API_KEY` |
-| **MLflow** | `mlflow.evaluate`, experiment tracking; the native option on Databricks | `pip install mlflow` |
-| **promptfoo** | YAML-defined prompt/model comparisons from the CLI (Node.js) | `npx promptfoo@latest init` |
-
-After installing any of these, pin the version in `requirements.txt` (`pip freeze | grep -i <name>`). Their APIs change often, so check the current docs rather than copying old examples.
-
-**When to adopt one:** start with plain pytest so you understand your metrics. Move to a framework when you need hosted dashboards, team-shared datasets, or production tracing.
-
----
-
-## 8. Practical points
-
-- **Non-determinism.** Use `temperature=0.0` for gates and judges, but expect variance anyway. Assert aggregate thresholds, not per-case results. For important decisions, run the suite 3 times and compare the spread.
-- **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain used to let a run silently switch models when a rate limit hit: on 2026-12-04, two Docker/Pinecone runs were half answered by `gemini-3.5-flash` instead of `gemini-3.5-flash-lite`, and their playbook attach rate dropped to 50% and 74% (vs 84–90% on flash-lite). That looked like LLM randomness but was a model switch. The eval now pins `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and records it as `llm_model` in the results.
-- **Don't overfit to the golden set.** If you tune the prompt until every case passes, the eval stops measuring generalization. Keep a held-out set you look at rarely.
-- **Grow the dataset from failures.** Every production bug or user complaint becomes a new case. That's how the suite gets better over time.
-- **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added. Effort level didn't change that (50–58% at `low`/`medium`/`high`); a clearer gate prompt and corrected labels did.
-- **Group your cases.** Per-group metrics (in-domain, cross-engine, off-topic) show *where* the system fails, not just that it does.
-- **Cache what doesn't change.** The eval queries are fixed, so their embeddings are too. This repo caches embeddings on disk (`.cache/embeddings.sqlite3`): after the first run, repeat runs make no embedding calls, and any difference between runs can only come from the gate. Delete `.cache/` or set `EMBEDDING_CACHE=off` to force fresh embeddings.
-- **Cost and time.** This repo's 25 cases make ~50 LLM calls and take about 7 minutes. Keep a small, fast suite for every PR and a large one for nightly or pre-release runs.
-- **Thresholds are decisions.** Set them from the baseline and the business risk. A wrong-engine runbook shown to an on-call DBA is worse than a missing one, so `forbidden_jira_rate` is strict.
-- **Never loosen a threshold to get green.** A failing eval is a finding. Fix the system, or fix a wrong label in the golden set, and say which one you did.
-- **Gate CI on cheap evals, monitor expensive ones.** Running LLM evals on every PR needs API keys as CI secrets and costs money; skip them by default (this repo uses `RUN_EVALS=1`).
-
----
-
-## 9. How this repo does it
+## 1. How this repo does it
 
 | Piece | Location |
 | :--- | :--- |
@@ -308,7 +21,7 @@ RUN_EVALS=1 EVAL_DB_TARGET=pinecone pytest -s    # another backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s        # Claude gate
 ```
 
-For the full step-by-step procedure, see [section 10](#10-running-the-eval-manually-step-by-step).
+For the full step-by-step procedure, see [section 3](#3-running-the-eval-manually-step-by-step).
 
 **Metrics and thresholds** (all in `compute_metrics()`; the test fails if any threshold is missed):
 
@@ -397,7 +110,7 @@ Results on Gemini flash-lite (same labels and held-out cases; Claude was unchang
 
 - **The rule fixed the case it was written for (`norun-mongo`) but not its twin (`norun-redis`).** That is overfitting, and the held-out cases are what exposed the side effects.
 - **Decision: reverted, not rejected.** It trades fewer wrong playbooks for fewer correct ones, which is a product decision, and one run per side is within the 2–3 case run-to-run noise. Re-run with 3 runs per side before adopting it.
-- **Lesson on variance.** Earlier the same day, Gemini's attach rate swung from 50% to 89% between runs. The cause was a silent model fallback under rate limits, not LLM randomness (see section 8), which is why evals now pin `GEMINI_MODEL`.
+- **Lesson on variance.** Earlier the same day, Gemini's attach rate swung from 50% to 89% between runs. The cause was a silent model fallback under rate limits, not LLM randomness (see section 2), which is why evals now pin `GEMINI_MODEL`.
 
 **Next steps:**
 - Stop Gemini over-attaching playbooks (pg_wal, MongoDB, Redis, Cassandra cases); re-test the parked technology-aware rule with 3 runs per side.
@@ -407,12 +120,23 @@ Results on Gemini flash-lite (same labels and held-out cases; Claude was unchang
 - Add an engine metadata filter and re-run to get a before/after number.
 - Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
 - Grow the set to about 50 cases.
-- Add the LLM-as-judge faithfulness check (section 5.6) for the synthesized answer.
+- Add the LLM-as-judge faithfulness check (planned, see section 2) for the synthesized answer.
 - Run the suite in GitHub Actions.
 
 ---
 
-## 10. Running the eval manually (step by step)
+## 2. Lessons from running these evals
+
+- **Pin everything that affects results.** Record the model actually used, the prompt version, and the backend. In this repo the Gemini fallback chain used to let a run silently switch models when a rate limit hit: on 2026-12-04, two Docker/Pinecone runs were half answered by `gemini-3.5-flash` instead of `gemini-3.5-flash-lite`, and their playbook attach rate dropped to 50% and 74% (vs 84–90% on flash-lite). That looked like LLM randomness but was a model switch. The eval now pins `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) and records it as `llm_model` in the results.
+- **Measure both sides of every filter.** A gate that rejects almost everything scores perfectly on precision and on wrong-document leaks. Pair every "did it let bad things through?" metric with a "did it keep the good things?" metric. This repo learned it the hard way: Claude scored 100% standard precision while attaching only half the correct playbooks, until `standard_recall` was added. Effort level didn't change that (50–58% at `low`/`medium`/`high`); a clearer gate prompt and corrected labels did.
+- **Cache what doesn't change.** The eval queries are fixed, so their embeddings are too. This repo caches embeddings on disk (`.cache/embeddings.sqlite3`): after the first run, repeat runs make no embedding calls, and any difference between runs can only come from the gate. Delete `.cache/` or set `EMBEDDING_CACHE=off` to force fresh embeddings.
+- **Cost and time.** This repo's 25 cases make ~50 LLM calls and take about 7 minutes. Keep a small, fast suite for every PR and a large one for nightly or pre-release runs.
+
+**Planned:** an LLM-as-judge check on the synthesized answer (faithfulness, answer relevance). Nothing evaluates the final answer yet; the gate evals only check retrieval decisions.
+
+---
+
+## 3. Running the eval manually (step by step)
 
 Run every command from the repo root: `pytest.ini` adds the root to the import path, and the Aurora certificate path is relative.
 
@@ -548,7 +272,7 @@ To count calls by time instead (the log is cumulative across runs), filter by th
 | Gemini / Claude on Pinecone | `latest-pinecone.json` / `latest-pinecone-claude.json` | `git show HEAD:<file>` |
 | Gemini / Claude on Aurora | `latest-aurora.json` / `latest-aurora-claude.json` | `git show HEAD:<file>` |
 
-You can also open the committed files on GitHub under `evals/results/`. The README's **Gate Evals** table and section 9 of this guide summarize the current baselines.
+You can also open the committed files on GitHub under `evals/results/`. The README's **Gate Evals** table and section 1 of this guide summarize the current baselines.
 
 Each baseline file records how it was produced: `timestamp`, `db_target`, `llm_provider`, `cases`, `metrics`, `thresholds`, and one row per case with the gate's decisions and the labels used.
 
@@ -642,7 +366,7 @@ git checkout <commit> -- "$F"
 git commit -m "Restore eval baseline from <commit>"
 ```
 
-When a baseline changes, also update the results tables in the README (**Gate Evals**) and in section 9 of this guide.
+When a baseline changes, also update the results tables in the README (**Gate Evals**) and in section 1 of this guide.
 
 **Running several evals in one session.** You don't need to restore after each run. Run everything you want, then decide at the end:
 

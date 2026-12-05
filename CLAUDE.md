@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Python toolkit for LLM-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The gate and answer synthesis run on Gemini or Claude; embeddings always use Gemini. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod.
+Python toolkit for LLM-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The gate and answer synthesis run on Gemini or Claude; embeddings always use Gemini. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod. The retrieval latency benchmark moved to the separate `ai-benchmarks` repo.
 
 ## Keeping this file current
 
@@ -32,7 +32,6 @@ docker compose --profile tools run --rm dbre-toolbox   # optional DBRE toolbox c
 
 python vectordb_rag_troubleshooting.py --db-target docker|aurora|pinecone   # default from $DB_TARGET, else docker
 pip install -r requirements-reranker.txt && python vectordb_rag_troubleshooting.py --reranker bge   # optional cross-encoder
-python benchmark_rag.py            # latency/top-hit comparison across all 3 backends (all must be reachable)
 python pinecone_operations_demo.py # standalone Pinecone CRUD lifecycle against a temporary sandbox index
 python vectordb_semantic_search.py
 python two_step_workflows.py

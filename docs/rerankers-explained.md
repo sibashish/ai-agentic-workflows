@@ -1,6 +1,6 @@
 # Rerankers: what they are and how this repo uses one
 
-> **Status:** implemented (2026-12-04), off by default. With `RERANKER=bge`, a local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 5). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
+> **Status:** implemented (2026-12-04), off by default. With `RERANKER=bge`, a local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 4). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
 
 ## 1. What is a reranker?
 
@@ -15,20 +15,9 @@ Stage 2: rerank      "score each candidate against the query carefully"  (small 
 
 This is called **two-stage retrieval**. Stage 1 is built for recall (don't miss the right answer). Stage 2 is built for precision (put the right answer first).
 
-## 2. Types of rerankers
-
-| Type | How it scores | Speed | Typical examples | In this repo |
-| :--- | :--- | :--- | :--- | :--- |
-| **Cross-encoder** | One small transformer reads `[query, document]` together and outputs one relevance score | Fast for ~10–50 items | `bge-reranker-base`, `bge-reranker-v2-m3`, `ms-marco-MiniLM` cross-encoders | **Yes**: `RERANKER=bge`, Jira runbooks only |
-| **LLM reranker** | Ask a general LLM to order the candidates (listwise), or to score each one (pointwise), or to compare pairs | Slow, costs tokens, can vary between runs | Gemini or Claude with a ranking prompt | **Yes**: `hybrid_rerank` search mode (listwise, Gemini) |
-| **Late interaction** | Embeds query and document into many token vectors, then matches tokens (MaxSim) | Middle: needs stored token vectors | ColBERT, ColBERTv2 | No |
-| **Hosted rerank API** | A vendor runs a cross-encoder for you behind an API | Network round trip, per-call cost | Cohere Rerank, Voyage rerank, Pinecone's hosted rerank models | No |
-| **Learning-to-rank** | A model over hand-made features (BM25 score, recency, click data) | Very fast | LambdaMART, XGBoost rankers | No (needs click/label data) |
-| **Rank fusion (not a model)** | Merges rankings from several searches with a formula | Instant | Reciprocal Rank Fusion (RRF) | Related: the `hybrid` mode blends dense and keyword scores with `alpha` |
-
 **Bi-encoder vs cross-encoder.** The embedding model (`gemini-embedding-001`) is a bi-encoder: query and document are encoded separately, so document vectors can be stored ahead of time. A cross-encoder reads them together, which is more accurate but means it must run once per (query, document) pair at query time, so it can only be used on a short list. bge's *embedding* models (`bge-m3`, `bge-large`) are bi-encoders; the `bge-reranker-*` models are cross-encoders. They are different models that share a brand name.
 
-## 3. The LLM reranker that already existed
+## 2. The LLM reranker that already existed
 
 `search_records()` in `vectordb_rag_troubleshooting.py` accepts a `hybrid_rerank` mode. On the PostgreSQL backends it fetches `top_k * 3` hybrid candidates, then asks Gemini to order them through a Pydantic schema (`helper/vector_database_helper_gemini.py`):
 
@@ -56,7 +45,7 @@ if search_type == "hybrid_rerank" and len(results) > 1:
 
 It is invoked as a search mode (`search_records(..., search_type="hybrid_rerank", ...)`), but the RAG flow (`retrieve_and_gate()`) never used it.
 
-## 4. Why a cross-encoder, and where it sits
+## 3. Why a cross-encoder, and where it sits
 
 | | LLM reranker (`hybrid_rerank`) | Cross-encoder (`RERANKER=bge`) |
 | :--- | :--- | :--- |
@@ -65,7 +54,7 @@ It is invoked as a search mode (`search_records(..., search_type="hybrid_rerank"
 | Repeatability | Varies between runs; even `temperature=0.0` gates moved 2–3 cases | Deterministic: same input, same score |
 | Output | An ordering only | A 0–1 relevance score per item |
 | Latency (measured) | One LLM round trip, ~1–8 s | ~0.35–0.55 s per query in the eval (v2-m3, Apple GPU), after a one-off ~2.4 s load and ~5 s first-call warm-up |
-| Setup | Nothing | `sentence-transformers` + PyTorch + a one-time ~2 GB model download (section 8) |
+| Setup | Nothing | `sentence-transformers` + PyTorch + a one-time ~2 GB model download (section 7) |
 
 The evals showed that the LLM-driven steps are the unstable ones, so a deterministic, free scoring step before the gate is attractive, and it leaves the LLM for what only it can do: the typed decisions in the gate.
 
@@ -81,7 +70,7 @@ flowchart LR
 
 The reranker does not replace the gate. It answers "which candidates look most relevant?"; the gate answers "is this a database question at all, and do these candidates actually solve it?".
 
-## 5. Results
+## 4. Results
 
 All numbers below are on the 31-case golden set (`evals/triage_golden.json`), Docker backend. They measure **retrieval only** (what the gate is shown, in what order), so they involve no LLM and have no run-to-run variance.
 
@@ -122,7 +111,7 @@ Gate decisions barely move. Claude fixed two cases (`norun-k8s`, `hold-cassandra
 
 **So what does it buy?** A correctly ordered candidate list (the first ticket is the right one in 14/14 cases, and a wrong-engine ticket leads in 1/6 traps instead of 3/6), a deterministic relevance score that a cheaper or smaller gate model could lean on, and a possible pre-gate filter once a score cut-off is validated. It is not a fix for the gate's own failures.
 
-## 6. Implementation
+## 5. Implementation
 
 | Where | What |
 | :--- | :--- |
@@ -172,7 +161,7 @@ if rerank:
     runbook_hits = rerank_hits(symptom, runbook_hits, top_k=3)
 ```
 
-## 7. How it is invoked
+## 6. How it is invoked
 
 ```bash
 pip install -r requirements-reranker.txt                          # once; adds PyTorch (~40 packages)
@@ -192,7 +181,7 @@ python evals/compare_baseline.py evals/results/latest-docker-claude-bge.json \
 | `RERANK_FETCH_K` | `9` | Runbook candidates fetched before reranking to 3 |
 | `HF_HUB_OFFLINE` | unset | `1` stops the Hub check on every load once the model is cached |
 
-## 8. Model weights and Hugging Face
+## 7. Model weights and Hugging Face
 
 Gemini and Claude run on the provider's servers and are reached with an API key. A cross-encoder runs on the local machine, so two separate things have to be present: the **code** that executes the model, and the model's **weights** (the trained parameters, stored as files).
 
@@ -241,7 +230,7 @@ print(m.predict([
 "
 ```
 
-## 9. Other techniques for keeping answers accurate
+## 8. Other techniques for keeping answers accurate
 
 A reranker is one tool among several. They fix different failures:
 
@@ -254,13 +243,13 @@ A reranker is one tool among several. They fix different failures:
 | **Metadata filter** (e.g. `engine=mysql`) | Wrong-engine results that look textually similar | Free, needs clean metadata | Roadmap; would also fix the remaining `ERROR 1146` trap |
 | **Citations restricted to retrieved IDs** | The model inventing tickets or links | Free | Yes: the answer cites only gate-approved IDs and URLs |
 | **Query rewriting / multi-query / HyDE** | Vague or differently worded questions | One extra LLM call | No |
-| **Faithfulness check** (LLM-as-judge on the final answer) | Answers that go beyond the retrieved text | One extra LLM call | Planned (`llm-evals-guide.md`, section 5.6) |
+| **Faithfulness check** (LLM-as-judge on the final answer) | Answers that go beyond the retrieved text | One extra LLM call | Planned (see `llm-evals-guide.md`, section 2) |
 | **Golden-set evals with baselines** | You can't tell if any change helped | Free to run, costs labelling effort | Yes (31 cases, held-out set, ranking metrics) |
 | **Fine-tuned embeddings** | Domain jargon the general model handles poorly | High (needs labelled pairs) | No |
 
 **How they stack.** Retrieval gets the right items into the pool (hybrid search, metadata filters), reranking orders the pool, the gate decides what is allowed in, citation limits keep the answer grounded, and evals tell you whether any of it worked.
 
-## 10. Next steps
+## 9. Next steps
 
 1. Repeat the gate eval 2–3 times per side to separate the reranker's effect from run-to-run variance.
 2. Test a cross-encoder score cut-off for tickets on **new** held-out cases before using it.

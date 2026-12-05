@@ -7,7 +7,7 @@ A reusable engineering reference for the **Multi-Table Guardrailed RAG Troublesh
 
 The relevance gate and synthesis run on Gemini or Claude (`--llm-provider`); embeddings always use Gemini.
 
-Measured latency and scores for all three backends are in [`benchmark-results-2026-12-03.md`](benchmark-results-2026-12-03.md). Gate accuracy per LLM provider is measured by the eval suite; see [`llm-evals-guide.md`](llm-evals-guide.md).
+Retrieval latency for the three backends is measured in the separate `ai-benchmarks` repo. Gate accuracy per LLM provider is measured by the eval suite; see [`llm-evals-guide.md`](llm-evals-guide.md).
 
 ---
 
