@@ -4,6 +4,7 @@ import logging
 import os
 import sqlite3
 import time
+from pathlib import Path
 from typing import Type, TypeVar
 from dotenv import load_dotenv
 from google import genai
@@ -12,8 +13,11 @@ from pydantic import BaseModel
 
 load_dotenv()
 
+# Default paths are anchored to the repo root, so running from another folder doesn't scatter log or cache files
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 # Route all telemetry and SDK HTTP logs to a dedicated log file instead of stdout
-LOG_FILE = os.getenv("GEMINI_LOG_FILE", "gemini_telemetry.log")
+LOG_FILE = os.getenv("GEMINI_LOG_FILE", str(REPO_ROOT / "gemini_telemetry.log"))
 
 file_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
 file_handler.setLevel(logging.INFO)
@@ -60,7 +64,7 @@ PINNED_MODEL_RETRY_DELAYS = (2, 5, 10, 20)
 # On-disk cache of embeddings keyed by (model, dimensions, task_type, text). Embeddings are
 # deterministic for a given key, so repeated eval runs and re-seeding cost no API calls
 # (the free tier allows 1,000 embedding requests per day). Set EMBEDDING_CACHE=off to disable.
-EMBEDDING_CACHE = os.getenv("EMBEDDING_CACHE", ".cache/embeddings.sqlite3")
+EMBEDDING_CACHE = os.getenv("EMBEDDING_CACHE", str(REPO_ROOT / ".cache" / "embeddings.sqlite3"))
 
 _cache_conn: sqlite3.Connection | None = None
 
