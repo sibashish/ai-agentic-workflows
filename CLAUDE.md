@@ -10,6 +10,17 @@ Python toolkit for LLM-powered agentic workflows and a multi-table "guardrailed"
 
 When a change affects commands, environment variables, architecture or conventions described here, update this file in the same commit. Before committing, check that nothing here has become wrong.
 
+## Keeping the study notes current
+
+The project owner keeps private study notes for this repo in a separate repo, `../Preparation/08-project-study/dbre-rag-assistant/` (relative to this repo's root). Whenever a working session changes behaviour, commands, numbers or limits, and before you finish that session's work, update the notes there:
+
+- `demo/demo-runbook.md`: commands, setup and re-seed steps, example queries and the output to expect, troubleshooting.
+- `demo/demo-talking-points.md`: what the system does, the numbers quoted, known limits, likely questions.
+- `interview-qa.md`: a question and answer for each new design decision.
+- `project-notes/`: copy over `notes/troubleshooting-app-current.txt` and `notes/troubleshooting-app-target.txt` after updating them here.
+
+Put a "Last updated <date>" line at the top of each demo doc. Ask before committing or pushing the Preparation repo, as for this one.
+
 ## Commands
 
 There is no linter config or build step. The only tests are the LLM gate evals in `evals/` (skipped unless `RUN_EVALS=1`; they call the selected LLM, about 1 minute on Claude and 2–7 minutes on Gemini, plus Gemini embeddings unless the embedding cache is warm):
