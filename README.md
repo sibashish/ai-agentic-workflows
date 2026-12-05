@@ -396,6 +396,5 @@ kubectl exec -it -n database-ops dbre-ops-toolbox -- python3 /opt/dbre/db_connec
 | [`how_to_add_a_new_vector_database_in_backend.md`](docs/how_to_add_a_new_vector_database_in_backend.md) | Adapter pattern for new vector backends |
 | [`pinecone-vectordb-architecture-and-operations.md`](docs/pinecone-vectordb-architecture-and-operations.md) | Pinecone architecture & operations |
 | [`terraform-aurora-pgvector-runbook.md`](docs/terraform-aurora-pgvector-runbook.md) | End-to-end Aurora provisioning runbook |
-| [`aurora-finops-cost-management.md`](docs/aurora-finops-cost-management.md) | Aurora running/stopped/destroyed cost guidance |
-| [`aws-iam-assumerole-best-practices.md`](docs/aws-iam-assumerole-best-practices.md) | IAM role impersonation |
+| Aurora day-2 labs, FinOps (stop/start/destroy) and IAM AssumeRole guidance | Moved to the separate `cloud-db-terraform` repo. They run against the cluster this repo's `terraform/` creates. |
 | [`docker-dbre-toolbox-and-cicd.md`](docs/docker-dbre-toolbox-and-cicd.md) | Toolbox image & CI/CD pipeline |

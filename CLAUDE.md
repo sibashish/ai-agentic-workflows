@@ -43,7 +43,7 @@ tail -f gemini_telemetry.log       # all LLM/embedding telemetry goes here, not 
 To re-seed the standards after editing `SAMPLE_STANDARDS`, drop the table so it is repopulated on the next run:
 `docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"`
 
-Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem` (resolved from the repo root, override with `AURORA_SSL_ROOT_CERT`). Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`.
+Aurora target: set `AURORA_DB_HOST` and `AURORA_SECRET_ARN` (the password is fetched from Secrets Manager via boto3, so AWS credentials must be valid). It connects with `sslmode=verify-full` using `certs/global-bundle.pem` (resolved from the repo root, override with `AURORA_SSL_ROOT_CERT`). Terraform lives in `terraform/environments/dev` (S3 remote state; assumes `TerraformDeployRole`). See `docs/terraform-aurora-pgvector-runbook.md`. The Aurora day-2 labs, FinOps (stop/start/destroy) and IAM AssumeRole docs live in the separate `cloud-db-terraform` repo, not here.
 
 ## Architecture
 
