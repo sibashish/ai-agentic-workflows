@@ -1,0 +1,160 @@
+# The RAG triad: context relevance, groundedness, answer relevance
+
+The RAG triad is three LLM-judged checks that together cover the whole path from query to answer. The term comes from TruLens. Ragas and DeepEval offer the same checks under different names.
+
+```
+ query ──► retrieve ──► contexts ──► generate ──► answer
+   │           │            │                        │
+   │           └─ (1) context relevance ─────────────┤
+   │                        │                        │
+   │                        └── (2) groundedness ────┤
+   │                                                 │
+   └──────────── (3) answer relevance ───────────────┘
+```
+
+| # | Metric | Question it answers | Fails when |
+| :--- | :--- | :--- | :--- |
+| 1 | **Context relevance** | Is each retrieved chunk useful for the query? | Retrieval returns noise or the wrong documents |
+| 2 | **Groundedness** (faithfulness) | Is every claim in the answer supported by the contexts? | The model hallucinates or uses outside knowledge |
+| 3 | **Answer relevance** | Does the answer address what the user asked? | The answer is accurate but off-topic or evasive |
+
+Each one catches a failure the other two miss. A perfect answer-relevance score says nothing about whether the answer is true.
+
+---
+
+## 1. Parameters per function
+
+| Metric | Inputs | Judged unit | Output |
+| :--- | :--- | :--- | :--- |
+| Context relevance | `query`, `context` (one chunk) | Each chunk, then averaged | 0-1 |
+| Groundedness | `contexts` (all chunks joined), `answer` | Each claim or sentence in the answer, then averaged | 0-1 plus unsupported claims |
+| Answer relevance | `query`, `answer` | The whole answer | 0-1 |
+
+Capture `query`, `contexts` (after any gate or filter) and `answer` for every request, and you can compute all three.
+
+Library names, if you don't hand-roll:
+
+| Metric | TruLens | Ragas |
+| :--- | :--- | :--- |
+| Context relevance | `context_relevance` | `context_precision` |
+| Groundedness | `groundedness_measure_with_cot_reasons` | `faithfulness` |
+| Answer relevance | `relevance` | `answer_relevancy` |
+
+The names change between versions, so check the one you pin.
+
+---
+
+## 2. Where each one sits in the pipeline
+
+```
+user query
+   │
+   ▼
+retrieve (vector DB) ──► [1] context relevance ──► drop or flag weak chunks
+   │
+   ▼
+generate answer
+   │
+   ▼
+[2] groundedness ──► block or regenerate if unsupported
+   │
+   ▼
+[3] answer relevance ──► retry, rewrite query, or say "I don't know"
+   │
+   ▼
+return answer
+```
+
+In an **agentic** pipeline the same checks become tool-loop decisions. Low context relevance triggers a query rewrite or another tool call. Low groundedness triggers a regenerate with a "cite only from context" reminder. Low answer relevance triggers a clarifying question.
+
+In this repo, the `RelevanceCheck` gate in `run_multi_table_rag` is an online **context relevance** check, because it drops false-positive Jira tickets and unrelated playbooks. Groundedness and answer relevance are not checked yet (see `llm-evals-guide.md` section 5.6).
+
+---
+
+## 3. Minimal judge sketch
+
+One small Pydantic verdict per metric. Use small scales and always ask for a reason, so you can audit the judge.
+
+```python
+from pydantic import BaseModel
+from helper.llm import ask_llm
+
+class Groundedness(BaseModel):
+    unsupported_claims: list[str]   # empty list means fully grounded
+    score: float                    # 0-1: supported claims / all claims
+
+def judge_groundedness(contexts: list[str], answer: str) -> Groundedness:
+    prompt = (
+        "CONTEXT:\n" + "\n---\n".join(contexts) + f"\n\nANSWER:\n{answer}\n\n"
+        "Split the ANSWER into claims. List any claim the CONTEXT does not support."
+    )
+    return ask_llm(prompt, response_schema=Groundedness)
+```
+
+Context relevance and answer relevance follow the same shape: a verdict model plus a prompt built from `(query, chunk)` or `(query, answer)`. Check `ask_llm`'s signature in `helper/llm.py` before copying this.
+
+Best practices:
+- Judge **claims**, not the whole answer at once. Sentence-level judging is what makes groundedness reliable.
+- Use a 0-3 scale or yes/no per item, then compute the 0-1 score in code. LLMs are poor at fine-grained 0-10 numbers.
+- Run the judge at low temperature, or at low effort on models that reject sampling parameters.
+- Use a judge from a **different model family** than the generator where possible, to reduce self-preference bias.
+- **Calibrate:** hand-label 20-30 outputs and check the judge agrees with you before trusting its scores.
+
+---
+
+## 4. Which models do companies use?
+
+There is little public detail, so treat this as the general picture, not a survey.
+
+- Teams usually use a **strong or mid-tier general model** as the judge, from OpenAI, Anthropic or Google. Ragas tutorials default to OpenAI judges, and one example uses `gpt-4o-mini`.
+- Teams often use a **cheap, fast model** for online per-request checks (context relevance, groundedness) and a **stronger model** for offline evals and calibration.
+- Some teams use fine-tuned or small open models for high-volume checks. Cross-encoders are common for context relevance, since they are fast and cheap (see `rerankers-explained.md`).
+- Nobody publishes a model-per-metric standard. Groundedness benefits most from a strong model, because it needs careful claim-by-claim reasoning.
+
+For this repo, a reasonable starting setup is Haiku 5.5 or `gemini-3.5-flash-lite` as the cheap judge and Sonnet 5.5 as the strong one, each pinned and recorded in the results.
+
+---
+
+## 5. Do we check all three after retrieval?
+
+**Online (every request):** be selective. Each check is an extra LLM call.
+- Always do **context relevance**, because it is the cheapest and it gates what the model sees. Our `RelevanceCheck` already does this.
+- Do **groundedness** whenever a wrong answer is costly. For DBRE incidents it is, since a made-up remediation step can cause damage.
+- Do **answer relevance** only if cost allows, or sample it. It is the lowest-risk of the three.
+
+**Offline (evals):** run all three on every golden case, on every change to the retriever, prompt or model.
+
+---
+
+## 6. Priority and how to handle conflicting scores
+
+**Priority: groundedness > context relevance > answer relevance.**
+
+Groundedness comes first because an ungrounded answer is a hallucination, and a fluent, on-topic hallucination is the most dangerous failure. Answer relevance comes last because a miss only means the user was not helped, not that they were misled.
+
+Starting thresholds (calibrate on your own data): pass at about 0.7, and treat groundedness below about 0.8 as a fail for high-stakes domains.
+
+| Context rel. | Groundedness | Answer rel. | Diagnosis | Action |
+| :--- | :--- | :--- | :--- | :--- |
+| High | High | High | Healthy | Return the answer |
+| High | High | **Low** | Faithful, but answered the wrong question | Rewrite the query or ask a clarifying question |
+| High | **Low** | High | **Hallucination.** Context was good, but the model went beyond it | Block, regenerate with a strict "context only" prompt, or abstain |
+| **Low** | any | any | Retrieval problem | Fix retrieval: rewrite the query, widen the search, rerank, or abstain |
+| **Low** | High | Low | Model faithfully summarized irrelevant context | Retrieval failed. Say "no relevant runbook found" |
+| **Low** | **Low** | High | Model answered from its own knowledge | Block it, because it can't be verified |
+
+Your example: **answer relevance 0.9 with groundedness 0.01** is a confident hallucination. Do not return it. Regenerate once with a stricter prompt, and if it is still ungrounded, return "I couldn't find this in the knowledge base." **Groundedness 0.9 with answer relevance 0.01** means the answer is true to the documents but doesn't address the question. Check context relevance. It is usually low, meaning the retrieved documents were wrong, so rewrite the query and retrieve again.
+
+Two rules that keep this simple:
+1. **Groundedness is a hard gate.** Below the threshold, the answer never ships.
+2. **Context relevance is the diagnostic.** When the other two disagree, it tells you whether the fault is in retrieval or in generation.
+
+One edge case: an honest "I don't have this in the knowledge base" is perfectly grounded but scores low on answer relevance. Treat abstentions as a separate outcome and don't penalize them.
+
+---
+
+## 7. Suggested next step for this repo
+
+1. Add a groundedness judge on the synthesized answer, with the allowed Jira IDs and URLs as extra input to check the citations.
+2. Save `(query, post-gate contexts, answer)` per golden case so all three metrics can be scored offline.
+3. Hand-label 20-30 rows to calibrate the judges before using the scores as a gate.
