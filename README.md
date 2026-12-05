@@ -43,7 +43,8 @@ flowchart TD
     DISP --> HITS["Unified hits<br/>{id, title, category, content, metadata, score}"]
     HITS --> GATE{"RelevanceCheck gate (Pydantic)<br/>is_valid_db_issue · relevant_standard_id · relevant_jira_ids"}
     GATE -->|off-topic| REJ[Reject query]
-    GATE -->|verified context| SYN[Grounded synthesis:<br/>steps + cited STD IDs, Confluence URLs, Jira IDs]
+    GATE -->|verified context| SEC1[Section 1: internal references<br/>playbook + tickets shown verbatim]
+    GATE -->|symptom only| SEC2[Section 2: AI guidance<br/>general knowledge, labelled unverified]
 
     LLM{{"helper/llm.py<br/>ask_llm · print_llm<br/>provider = --llm-provider / LLM_PROVIDER"}}
     GEM{{"helper/gemini_helper.py<br/>ask_gemini · text_to_vector<br/>model fallback · 15s timeout"}}
@@ -66,7 +67,9 @@ flowchart TD
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.
    - `relevant_standard_id`: picks the one candidate playbook whose own text names the symptom's category, or none. It judges by the categories a playbook lists, not by general relatedness.
    - `relevant_jira_ids`: drops Jira tickets that matched by similarity but don't fit the symptom.
-3. **Grounded synthesis:** a Senior DBRE prompt that may cite only the standard IDs, Confluence URLs and Jira IDs that passed the gate.
+3. **Two separate sections, never blended:**
+   - **Section 1, internal references:** the gate-approved playbook and tickets printed as stored (ID, title, link, metadata and the excerpt verbatim). The LLM does not rewrite them, so an obsolete runbook looks obsolete. If nothing matched, it says `No matching ticket or runbook found.`
+   - **Section 2, AI guidance:** a separate LLM call that receives the symptom only, with no internal documents, labelled as general knowledge that is not verified against internal sources. The two views are independent, so you can compare them.
 
 When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
 

@@ -287,6 +287,62 @@ def retrieve_and_gate(
     return runbook_hits, standard_hits, gate
 
 
+def _meta_parts(meta: dict, keys: tuple[str, ...]) -> str:
+    """'key: value' pairs for the metadata fields that exist, so records without them print cleanly."""
+    return " | ".join(f"{k}: {meta[k]}" for k in keys if meta.get(k) not in (None, ""))
+
+
+def format_internal_references(matched_standard: dict | None, verified_jiras: list[dict]) -> str:
+    """Section 1: the gate-approved playbook and tickets, shown as stored. Nothing here is LLM-written,
+    so an obsolete runbook looks obsolete instead of being blended into fluent advice."""
+    lines = ["=== SECTION 1: INTERNAL REFERENCES (shown as stored, not rewritten) ==="]
+    if matched_standard is None and not verified_jiras:
+        lines.append("No matching ticket or runbook found.")
+        return "\n".join(lines)
+
+    if matched_standard is not None:
+        meta = matched_standard["metadata"]
+        lines.append(f"\nPlaybook {meta.get('standard_id', 'N/A')}: {matched_standard['title']}")
+        lines.append(f"  Category: {matched_standard['category']} | Score: {matched_standard['score']}")
+        lines.append(f"  Link: {meta.get('confluence_url', 'N/A')}")
+        details = _meta_parts(meta, ("owner", "status", "last_updated"))
+        if details:
+            lines.append(f"  {details}")
+        lines.append(f'  "{matched_standard["content"]}"')
+    else:
+        lines.append("\nNo matching playbook.")
+
+    if verified_jiras:
+        for item in verified_jiras:
+            meta = item["metadata"]
+            lines.append(f"\nTicket {meta.get('jira_ref', 'N/A')}: {item['title']}")
+            details = _meta_parts(meta, ("engine", "severity", "status", "last_updated"))
+            if details:
+                lines.append(f"  {details}")
+            lines.append(f'  "{item["content"]}"')
+    else:
+        lines.append("\nNo matching ticket.")
+    return "\n".join(lines)
+
+
+GUIDANCE_SYSTEM_INSTRUCTION = (
+    "You are a Senior Database Reliability Engineer giving general guidance from your own knowledge. "
+    "You have no access to this organisation's tickets, runbooks or policies."
+)
+
+
+def build_guidance_prompt(symptom: str) -> str:
+    """Section 2 prompt: the symptom only. Internal documents are deliberately left out, so a stale
+    runbook cannot leak into the advice and the user gets two independent views to compare."""
+    return (
+        f"Reported Database Symptom:\n{symptom}\n\n"
+        "Instructions:\n"
+        "1. Provide clear, step-by-step diagnostic and resolution steps for the reported symptom.\n"
+        "2. Name the database engine you assume if the symptom does not say.\n"
+        "3. Do not cite ticket numbers, internal policies or links: you have no access to them."
+    )
+
+
 def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None = None) -> None:
     llm_provider = resolve_provider(llm_provider)
     print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()} | {llm_provider.upper()}] (Type exit to quit) ---")
@@ -308,49 +364,14 @@ def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None 
             print("-" * 65)
             continue
 
-        if matched_standard is not None:
-            standard_id = matched_standard["metadata"].get("standard_id", "N/A")
-            confluence_url = matched_standard["metadata"].get("confluence_url", "N/A")
-            standard_content = matched_standard["content"]
-            print(f"\nMatched Domain Category: {matched_standard['category']} ({standard_id}) | Score: {matched_standard['score']}")
-            print(f"Confluence Playbook URL: {confluence_url}")
-            standard_context = f"Internal Domain Playbook ({standard_id}) - {confluence_url}:\n{standard_content}"
-        else:
-            print("\nNo specific internal domain standard matched.")
-            standard_context = "None (Rely on general Senior DBA diagnostic best practices)."
-
         allowed_ids = set(gate.relevant_jira_ids)
-        verified_jiras = [
-            item for item in runbook_hits if item["metadata"].get("jira_ref") in allowed_ids
-        ]
+        verified_jiras = [item for item in runbook_hits if item["metadata"].get("jira_ref") in allowed_ids]
 
-        if verified_jiras:
-            joined_ids = ", ".join(gate.relevant_jira_ids)
-            print(f"Relevant Jira IDs Found: {joined_ids}")
-            jira_lines = [
-                f"- ({item['metadata'].get('jira_ref', 'N/A')}) {item['title']}: {item['content']}"
-                for item in verified_jiras
-            ]
-            jira_context = "\n".join(jira_lines)
-        else:
-            print("No relevant Jira IDs found.")
-            jira_context = "None (No specific past Jira incident matched this exact symptom)."
-
-        print("\nHere is some useful information:\n")
-
-        augmented_prompt = (
-            f"Reported Database Symptom:\n{symptom}\n\n"
-            f"Verified Internal Domain Playbook:\n{standard_context}\n\n"
-            f"Verified Historical Jira Runbooks:\n{jira_context}\n\n"
-            "Instructions:\n"
-            "1. Provide clear, step-by-step diagnostic and resolution steps for the reported symptom.\n"
-            "2. Cite any verified standard IDs, Confluence links, and Jira IDs provided above.\n"
-            "3. Do not fabricate internal policies or ticket numbers."
-        )
-
+        print("\n" + format_internal_references(matched_standard, verified_jiras))
+        print("\n=== SECTION 2: AI GUIDANCE (general model knowledge, NOT verified against internal sources) ===\n")
         print_llm(
-            prompt=augmented_prompt,
-            system_instruction="You are a Senior Database Reliability Engineer delivering grounded, actionable incident guidance.",
+            prompt=build_guidance_prompt(symptom),
+            system_instruction=GUIDANCE_SYSTEM_INSTRUCTION,
             temperature=0.1,
             provider=llm_provider,
         )
