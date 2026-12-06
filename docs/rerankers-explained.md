@@ -240,7 +240,7 @@ A reranker is one tool among several. They fix different failures:
 | **Reranker** (cross-encoder or LLM) | Right item retrieved but ranked too low | Low (cross-encoder) to medium (LLM) | Yes: cross-encoder for runbooks (`RERANKER=bge`); LLM mode `hybrid_rerank` |
 | **Score threshold** | Obvious junk | Free | No. Cosine similarity can't do it (pizza 0.6767 vs real matches 0.77–0.82); cross-encoder scores look usable but need held-out validation |
 | **Relevance gate** (LLM + typed output) | Off-topic queries, loosely related tickets and playbooks, wrong playbook | One LLM call | **Yes** (`RelevanceCheck`), the core guardrail |
-| **Metadata filter** (e.g. `engine=mysql`) | Wrong-engine results that look textually similar | Free, needs clean metadata | Roadmap; would also fix the remaining `ERROR 1146` trap |
+| **Metadata filter** (e.g. `engine=mysql`) | Wrong-engine results that look textually similar | Free, needs clean metadata | **Yes** (2026-12-05): tickets for another engine are dropped before reranking; wrong-engine tickets in the top 3 went from 6/6 trap cases to 0/6 |
 | **Citations restricted to retrieved IDs** | The model inventing tickets or links | Free | Yes: the answer cites only gate-approved IDs and URLs |
 | **Query rewriting / multi-query / HyDE** | Vague or differently worded questions | One extra LLM call | No |
 | **Faithfulness check** (LLM-as-judge on the final answer) | Answers that go beyond the retrieved text | One extra LLM call | Planned (see `llm-evals-guide.md`, section 2) |
@@ -253,5 +253,5 @@ A reranker is one tool among several. They fix different failures:
 
 1. Repeat the gate eval 2–3 times per side to separate the reranker's effect from run-to-run variance.
 2. Test a cross-encoder score cut-off for tickets on **new** held-out cases before using it.
-3. Add the engine metadata filter for the remaining wrong-engine trap.
+3. ~~Add the engine metadata filter~~ (done 2026-12-05). Re-measure the reranker with the filter on: with wrong-engine tickets gone, its remaining job is ordering same-engine candidates.
 4. Revisit playbook reranking only if the playbook texts are rewritten as question-style passages, or with a different model.

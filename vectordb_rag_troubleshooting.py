@@ -1,3 +1,5 @@
+import os
+import re
 from datetime import date
 
 from pydantic import BaseModel
@@ -19,6 +21,18 @@ from helper.vector_database_helper_gemini import (
 
 # A record not updated for this long gets a staleness warning in Section 1 (about two years)
 STALE_AFTER_DAYS = 730
+
+# Engine words in a query, by engine family. When a query names exactly one family, tickets written
+# for a different engine are dropped before the gate (E-005); multi-engine tickets always stay.
+ENGINE_PATTERNS = {
+    "mysql": r"\bmysql\b|\binnodb\b|\bmariadb\b|\bpercona\b|\bERROR \d{4} \([0-9A-Z]{5}\)",
+    "postgres": r"\bpostgres(?:ql)?\b|\bpsql\b|\bpg_\w+|\bpgbouncer\b|\bautovacuum\b",
+    "mongodb": r"\bmongo(?:db)?\b",
+    "redis": r"\bredis\b",
+    "cassandra": r"\bcassandra\b",
+    "oracle": r"\boracle\b|\bORA-\d{5}\b",
+    "sqlserver": r"\bsql server\b|\bmssql\b",
+}
 
 RUNBOOKS_TABLE = "dba_runbooks"
 STANDARDS_TABLE = "dba_architecture_standards"
@@ -201,6 +215,33 @@ def search_records(
     )
 
 
+def engine_filter_enabled() -> bool:
+    return os.getenv("ENGINE_FILTER", "on").lower() != "off"
+
+
+def detect_engine_family(query: str) -> str | None:
+    """The one engine family the query names, or None when it names none or several."""
+    found = {family for family, pattern in ENGINE_PATTERNS.items() if re.search(pattern, query, re.IGNORECASE)}
+    return found.pop() if len(found) == 1 else None
+
+
+def ticket_engine_families(engine: str | None) -> set[str]:
+    """Families a ticket's `engine` metadata covers. Empty means multi-engine (applies to any query)."""
+    text = (engine or "").lower()
+    return {family for family in ("mysql", "postgres") if family in text}
+
+
+def filter_by_engine(hits: list[dict], family: str | None) -> list[dict]:
+    if family is None:
+        return hits
+    kept = []
+    for hit in hits:
+        families = ticket_engine_families(hit["metadata"].get("engine"))
+        if not families or family in families:
+            kept.append(hit)
+    return kept
+
+
 def ensure_tables_ready(vectordb_type: str = "docker") -> None:
     import time
 
@@ -244,16 +285,24 @@ def retrieve_and_gate(
     With RERANKER=bge, runbooks are over-fetched (RERANK_FETCH_K) and a cross-encoder reorders them
     down to the same top 3 before the gate sees them. Playbooks keep vector order: the reranker
     ranked them worse than vector search on the golden set.
+
+    When the symptom names one database engine, tickets for other engines are dropped first
+    (ENGINE_FILTER=off disables this). Playbooks are not filtered: they are mostly engine-agnostic.
     """
     rerank = reranker_enabled()
+    engine = detect_engine_family(symptom) if engine_filter_enabled() else None
+    fetch_k = RERANK_FETCH_K if rerank else 3
 
     runbook_hits = search_records(
         query_text=symptom,
         search_type="hybrid",
-        top_k=RERANK_FETCH_K if rerank else 3,
+        # Over-fetch when filtering, so dropping wrong-engine tickets still leaves fetch_k candidates
+        top_k=fetch_k * 3 if engine else fetch_k,
         table_name=RUNBOOKS_TABLE,
         vectordb_type=vectordb_type,
     )
+    if engine:
+        runbook_hits = filter_by_engine(runbook_hits, engine)[:fetch_k]
 
     standard_hits = search_records(
         query_text=symptom,
@@ -321,11 +370,16 @@ def staleness_warnings(meta: dict, today: date | None = None) -> list[str]:
 
 
 def format_internal_references(
-    matched_standard: dict | None, verified_jiras: list[dict], today: date | None = None
+    matched_standard: dict | None,
+    verified_jiras: list[dict],
+    today: date | None = None,
+    engine: str | None = None,
 ) -> str:
     """Section 1: the gate-approved playbook and tickets, shown as stored. Nothing here is LLM-written,
     so an obsolete runbook looks obsolete instead of being blended into fluent advice."""
     lines = ["=== SECTION 1: INTERNAL REFERENCES (shown as stored, not rewritten) ==="]
+    if engine:
+        lines.append(f"Engine detected in the question: {engine}. Tickets for other engines were excluded.")
     if matched_standard is None and not verified_jiras:
         lines.append("No matching ticket or runbook found.")
         return "\n".join(lines)
@@ -399,7 +453,8 @@ def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None 
         allowed_ids = set(gate.relevant_jira_ids)
         verified_jiras = [item for item in runbook_hits if item["metadata"].get("jira_ref") in allowed_ids]
 
-        print("\n" + format_internal_references(matched_standard, verified_jiras))
+        engine = detect_engine_family(symptom) if engine_filter_enabled() else None
+        print("\n" + format_internal_references(matched_standard, verified_jiras, engine=engine))
         print("\n=== SECTION 2: AI GUIDANCE (general model knowledge, NOT verified against internal sources) ===\n")
         print_llm(
             prompt=build_guidance_prompt(symptom),

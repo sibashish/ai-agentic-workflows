@@ -117,11 +117,21 @@ Results on Gemini flash-lite (same labels and held-out cases; Claude was unchang
 - Stop Gemini flash-lite rejecting Kubernetes and Elasticsearch questions, with wording that names no specific technology, and check it against the held-out cases.
 - Re-run Pinecone and Aurora on the 31-case set to refresh their baselines.
 - Re-seed Aurora's playbooks so its embeddings match Docker and Pinecone.
-- Add an engine metadata filter and re-run to get a before/after number.
 - Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
 - Grow the set to about 50 cases.
 - Add the LLM-as-judge faithfulness check (planned, see section 2) for the synthesized answer.
 - Run the suite in GitHub Actions.
+
+### Engine filter (E-005, 2026-12-05)
+
+Tickets for a different database engine are now dropped before the gate when the symptom names one engine. Retrieval only, on the 6 wrong-engine trap cases (Docker):
+
+| | Wrong-engine ticket ranked first | Wrong-engine ticket in the top 3 |
+| :--- | ---: | ---: |
+| Filter off | 3/6 | 6/6 |
+| Filter on | 0/6 | 0/6 |
+
+Gate eval with the filter on, Docker, one run each: Claude passes every threshold (scope 100%); Gemini flash-lite matches its baseline exactly, including the existing `scope_accuracy` failure (93.5%, the Kubernetes and Elasticsearch rejections tracked as E-006). The one case that flipped on both providers is the intended fix: `hold-lag-pg`, an Aurora PostgreSQL replica-lag question, was shown the MySQL ticket `DBRE-118` before and no ticket now. Before the filter, the gate had to reject a wrong-engine candidate in every trap case; now it never sees one.
 
 ---
 

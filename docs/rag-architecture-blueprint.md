@@ -32,6 +32,7 @@ Retrieval latency for the three backends is measured in the separate `ai-benchma
      * sparse = keyword ranking (`ts_rank_cd(..., plainto_tsquery('simple', query))`, GIN).
 
      Pinecone has no sparse index, so the dispatcher runs this lookup as `dense`.
+   * **Engine filter (tickets only):** `detect_engine_family()` looks for exactly one engine family in the symptom (regex on words like `MySQL`, `InnoDB`, MySQL-style `ERROR 1205 (HY000)` codes, `PostgreSQL`, `pg_*`, `MongoDB`, `Redis`). If it finds one, the lookup over-fetches 3× and `filter_by_engine()` drops tickets whose `engine` metadata names a different engine. Multi-engine tickets stay; no or several detected engines means no filter. It runs after retrieval, so it works the same on every backend. `ENGINE_FILTER=off` disables it.
    * **`dba_architecture_standards`: dense search (`search_type="dense"`, `top_k=3`).** Returns the 3 closest internal Confluence playbooks as candidates. With only a few broad playbooks, similarity scores sit in a narrow band (about 0.65–0.82), and the right playbook was often ranked 2nd or 3rd, so the gate chooses among the top 3 instead of accepting or rejecting only the top hit.
    * **Known limitation:** `plainto_tsquery` requires *every* query token to match. Full error messages almost never match every token, so the sparse score is usually 0 and the hybrid score is exactly half the dense score. In the 2026-12-03 benchmark this happened on all 5 queries. Switching to OR-joined tokens is on the roadmap (see Pattern C).
 6. **Three-Tier Pydantic Scope & Relevance Gate (`RelevanceCheck`):** Steps 5 and 6 live in `retrieve_and_gate()`, which the eval suite also calls directly. It passes the symptom and raw candidates to `ask_llm()` **before printing any matches to stdout**. `ask_llm()` routes to `ask_gemini()` (`temperature=0.0`) or `ask_claude()` (Haiku 5.5 → Sonnet 5.5; `temperature` is ignored and `CLAUDE_EFFORT` sets thinking depth). The gate enforces three rules:
@@ -276,7 +277,7 @@ else:
 **Roadmap (from the 2026-12-03 benchmark):**
 * **Embed once, look up in parallel:** embed the symptom once and run both lookups at the same time (e.g. `ThreadPoolExecutor`). This halves embedding calls and overlaps the two lookups.
 * **Pool PostgreSQL connections:** use `psycopg_pool.ConnectionPool` so Aurora doesn't pay for a new verify-full TLS connection on every search.
-* **Engine metadata filter:** detect MySQL vs PostgreSQL in the symptom and filter on the `engine` metadata, so wrong-engine tickets never reach the gate (targets the Gemini eval failure on `ERROR 1146`).
+* ~~**Engine metadata filter**~~: done 2026-12-05 (see step 5).
 * **OR-joined tokens for sparse matching:** replace `plainto_tsquery` with OR-joined tokens, e.g. `to_tsquery('simple', 'lock | wait | timeout | 1205')`, so long error messages still get a non-zero sparse score.
 
 ### Pattern D: Grounded Context Augmentation & Cited Generation (RAG Steps 2 & 3)

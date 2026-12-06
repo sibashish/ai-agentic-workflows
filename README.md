@@ -61,7 +61,7 @@ flowchart TD
 
 ### RAG Pipeline (`vectordb_rag_troubleshooting.py`)
 1. **Retrieve from two collections:**
-   - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine`, `severity`, `status` and `last_updated` metadata), top 3 results.
+   - A `hybrid` search over `dba_runbooks` (past Jira fixes such as `DBRE-104`, with `jira_ref`, `engine`, `severity`, `status` and `last_updated` metadata), top 3 results. If the symptom names one database engine (for example `MySQL`, `InnoDB`, `ERROR 1205 (HY000)`, `PostgreSQL`, `pg_wal`), tickets for other engines are dropped first, so a MySQL error can't be matched to a PostgreSQL fix. Multi-engine tickets always stay; `ENGINE_FILTER=off` turns this off.
    - A `dense` search over `dba_architecture_standards` (domain playbooks such as `STD-CONN-01`, with `standard_id`, `owner`, `last_updated` and `confluence_url` metadata), top 3 results. Playbook similarity scores sit in a narrow band, so the right playbook is often not the top hit; the gate picks at most one.
 2. **Three-tier Pydantic gate (`RelevanceCheck`)**, on the selected LLM provider (Gemini at `temperature=0.0`; Claude at `CLAUDE_EFFORT`, since current Claude models don't accept `temperature`):
    - `is_valid_db_issue`: rejects off-topic prompts before any context is injected.

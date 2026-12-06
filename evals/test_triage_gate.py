@@ -21,7 +21,7 @@ import pytest
 from evals.compare_baseline import print_comparison
 from helper.llm import resolve_provider
 from helper.reranker_helper import reranker_enabled, reranker_label
-from vectordb_rag_troubleshooting import retrieve_and_gate
+from vectordb_rag_troubleshooting import engine_filter_enabled, retrieve_and_gate
 
 EVAL_DIR = Path(__file__).parent
 GOLDEN_FILE = EVAL_DIR / "triage_golden.json"
@@ -146,6 +146,7 @@ def eval_run() -> dict:
         "llm_provider": LLM_PROVIDER,
         "llm_model": LLM_MODEL,
         "reranker": RERANKER,
+        "engine_filter": "on" if engine_filter_enabled() else "off",
         "cases": len(rows),
         "metrics": metrics,
         "thresholds": THRESHOLDS,
@@ -156,6 +157,7 @@ def eval_run() -> dict:
     results_path.write_text(json.dumps(run, indent=2) + "\n")
 
     reranker_tag = "" if RERANKER == "off" else f" | rerank {RERANKER}"
+    reranker_tag += "" if engine_filter_enabled() else " | engine filter off"
     print(f"\n=== RelevanceCheck Gate Eval [{DB_TARGET} | {LLM_PROVIDER} | {LLM_MODEL}{reranker_tag}] — {len(rows)} cases ===")
     for name, value in metrics.items():
         limit = THRESHOLDS.get(name)
