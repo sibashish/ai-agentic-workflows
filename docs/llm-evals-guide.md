@@ -56,7 +56,7 @@ The three `*_top1_rate` metrics measure ranking, which is what a reranker change
 After the E-014 label fix (`hold2-hnsw`, below), one more run each, and these are now the committed `latest-docker.json` and `latest-docker-claude.json`: Gemini scope 100%, standard precision 87.5% (held-out 83.3%), attached 80.0%; Claude 100% on every gated metric including held-out playbooks, attached 57.5%. Gemini's remaining wrong playbooks are `norun-mongo`, `norun-redis` and `hold2-oracle` (E-007b) and `hold2-mysql-blocked`.
 
 - **Retrieval, the engine filter and the gate's ticket and scope decisions generalize:** on the 16 unseen held-out cases, both providers got scope and tickets 100% right.
-- **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine, still open as E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one; that label was too strict and was fixed (E-014, below).
+- **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine; now removed before the gate by the playbook engine filter, E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one; that label was too strict and was fixed (E-014, below).
 - **Still open on the older cases:** Gemini rejects the Kubernetes question as off-topic in both runs (Claude did once too) and still attaches the performance playbook to MongoDB.
 - **History:** the E-006/E-007 gate prompt change and its 3-run A/B test are below, under "Gate prompt changes".
 - **The bge reranker no longer adds measurable value (E-012, Claude, 3 runs each).** With the engine filter on, ranking is already perfect without it (expected ticket first 100%, wrong-engine ticket first 0%), and gate metrics with the reranker (scope 100%, playbook precision 95.5–95.8%) sit inside the no-reranker spread. The filter now delivers the wins the reranker used to (see `docs/rerankers-explained.md`); the reranker still costs about 0.5 s per query and a 2 GB model. The Gemini side of this comparison is still to run.
@@ -167,6 +167,16 @@ Rules for keeping them held out: never change the prompt because of a `hold2-*` 
 First results are in the baselines table above.
 
 **Label fix (E-014, 2026-12-06): `hold2-hnsw` now accepts STD-PERF-02 (not required).** It listed no acceptable playbook, but both providers attached the performance playbook on every backend, whose text covers "slow queries" and `CREATE INDEX CONCURRENTLY`. The two other HNSW index-build cases, `para-159` and `bench-q3`, already accept STD-PERF-02 for the same ticket (DBRE-159), so the empty label was an inconsistency in the set, not a gate error. The prompt was not changed, so the case stays held out.
+
+### Playbook engine filter (E-007b, 2026-12-06)
+
+The prompt rule from E-007 ("a standard whose steps are commands for specific database engines applies only to those engines") left Gemini attaching the performance playbook to MongoDB, Redis and Oracle symptoms. Instead of another prompt change, the engine filter now covers playbooks too: STD-CONN-01 and STD-PERF-02 carry `engines: ["mysql", "postgres"]` in their metadata, and when the symptom names exactly one other engine they are dropped before the gate. Network, backup and security playbooks have no `engines` list and still apply to any engine. The prompt is unchanged.
+
+The held-out case `hold2-oracle` (ORA-01555, the performance playbook attached in both Gemini runs) informed this change, so its result after the change is not independent evidence. The cases that test it are `norun-mongo`, `norun-redis` (older, not held out) and `hold2-oracle`.
+
+Two limits stay documented: a symptom that names no engine (for example "the data volume on the primary is full") gets no filtering, and "Host is blocked" on MySQL gets the security playbook, which is a category mistake rather than an engine one, so this filter can't fix it.
+
+Results (one run each, 47 cases): Claude on Docker 100% on every gated metric (held-out playbook precision 100%); Claude on Pinecone 100% playbook precision, scope 97.9% (`norun-k8s` rejected as off-topic, a known Claude flip on a query with no engine). Gemini, where the problem was, is still to be measured (free-tier quota).
 
 ---
 

@@ -145,6 +145,14 @@ def test_engine_detection_and_filter():
     assert filter_by_engine([TICKET, pg], None) == [TICKET, pg]
 
 
+def test_engine_filter_drops_engine_specific_playbooks():
+    perf = {"metadata": {"standard_id": "STD-PERF-02", "engines": ["mysql", "postgres"]}}
+    net = {"metadata": {"standard_id": "STD-NET-03"}}  # no engines list: applies to any engine
+    assert filter_by_engine([perf, net], "oracle") == [net]
+    assert filter_by_engine([perf, net], "postgres") == [perf, net]
+    assert filter_by_engine([perf, net], None) == [perf, net]
+
+
 def test_staleness_warnings():
     today = date(2026, 12, 5)
     assert staleness_warnings({"status": "Open", "last_updated": "2026-10-21"}, today) == [

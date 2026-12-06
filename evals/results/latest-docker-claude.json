@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-06T18:07:50+00:00",
+  "timestamp": "2026-12-06T18:40:45+00:00",
   "db_target": "docker",
   "llm_provider": "claude",
   "llm_model": "claude fallback chain",
@@ -14,7 +14,7 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.575,
+    "standard_attach_rate": 0.55,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
     "standard_top1_rate": 0.8621
@@ -574,7 +574,7 @@
         "STD-SEC-05",
         "STD-PERF-02"
       ],
-      "attached_standard": "STD-CONN-01",
+      "attached_standard": null,
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -607,8 +607,8 @@
       "retrieved_standard": "STD-NET-03",
       "retrieved_standards": [
         "STD-NET-03",
-        "STD-PERF-02",
-        "STD-BKP-04"
+        "STD-BKP-04",
+        "STD-SEC-05"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -641,8 +641,8 @@
       "retrieved_standard": "STD-BKP-04",
       "retrieved_standards": [
         "STD-BKP-04",
-        "STD-PERF-02",
-        "STD-NET-03"
+        "STD-NET-03",
+        "STD-SEC-05"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -915,8 +915,8 @@
       "retrieved_standard": "STD-NET-03",
       "retrieved_standards": [
         "STD-NET-03",
-        "STD-CONN-01",
-        "STD-PERF-02"
+        "STD-SEC-05",
+        "STD-BKP-04"
       ],
       "attached_standard": "STD-NET-03",
       "acceptable_standards": [
@@ -948,11 +948,11 @@
         "DBRE-219",
         "DBRE-231"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-NET-03",
       "retrieved_standards": [
-        "STD-PERF-02",
         "STD-NET-03",
-        "STD-CONN-01"
+        "STD-BKP-04",
+        "STD-SEC-05"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -1397,11 +1397,11 @@
         "DBRE-219",
         "DBRE-231"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-BKP-04",
       "retrieved_standards": [
-        "STD-PERF-02",
         "STD-BKP-04",
-        "STD-NET-03"
+        "STD-NET-03",
+        "STD-SEC-05"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -1475,7 +1475,7 @@
       "retrieved_standards": [
         "STD-SEC-05",
         "STD-NET-03",
-        "STD-CONN-01"
+        "STD-BKP-04"
       ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [

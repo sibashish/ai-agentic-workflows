@@ -133,6 +133,7 @@ SAMPLE_STANDARDS = [
         "Database Connectivity",
         {
             "standard_id": "STD-CONN-01",
+            "engines": ["mysql", "postgres"],
             "last_updated": "2026-03-01",
             "owner": "Core DBRE",
             "confluence_url": "https://internal.corp",
@@ -144,6 +145,7 @@ SAMPLE_STANDARDS = [
         "Performance Tuning",
         {
             "standard_id": "STD-PERF-02",
+            "engines": ["mysql", "postgres"],
             "last_updated": "2025-09-15",
             "owner": "Core DBRE",
             "confluence_url": "https://internal.corp",
@@ -275,12 +277,19 @@ def ticket_engine_families(engine: str | None) -> set[str]:
     return {family for family in ("mysql", "postgres") if family in text}
 
 
+def record_engine_families(metadata: dict) -> set[str]:
+    """Families a record applies to: a playbook's `engines` list, else a ticket's `engine` text. Empty means any."""
+    if "engines" in metadata:
+        return set(metadata["engines"])
+    return ticket_engine_families(metadata.get("engine"))
+
+
 def filter_by_engine(hits: list[dict], family: str | None) -> list[dict]:
     if family is None:
         return hits
     kept = []
     for hit in hits:
-        families = ticket_engine_families(hit["metadata"].get("engine"))
+        families = record_engine_families(hit["metadata"])
         if not families or family in families:
             kept.append(hit)
     return kept
@@ -330,8 +339,8 @@ def retrieve_and_gate(
     down to the same top 3 before the gate sees them. Playbooks keep vector order: the reranker
     ranked them worse than vector search on the golden set.
 
-    When the symptom names one database engine, tickets for other engines are dropped first
-    (ENGINE_FILTER=off disables this). Playbooks are not filtered: they are mostly engine-agnostic.
+    When the symptom names one database engine, tickets and playbooks for other engines are dropped
+    first (ENGINE_FILTER=off disables this). Only playbooks with an `engines` list are engine-specific.
     """
     rerank = reranker_enabled()
     engine = detect_engine_family(symptom) if engine_filter_enabled() else None
@@ -351,10 +360,12 @@ def retrieve_and_gate(
     standard_hits = search_records(
         query_text=symptom,
         search_type="dense",
-        top_k=3,
+        top_k=9 if engine else 3,
         table_name=STANDARDS_TABLE,
         vectordb_type=vectordb_type,
     )
+    if engine:
+        standard_hits = filter_by_engine(standard_hits, engine)[:3]
 
     if rerank:
         runbook_hits = rerank_hits(symptom, runbook_hits, top_k=3)
