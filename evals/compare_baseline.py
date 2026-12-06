@@ -9,7 +9,7 @@ Runs automatically at the end of `RUN_EVALS=1 pytest -s`, or on its own:
     python evals/compare_baseline.py                                   # evals/results/latest-docker.json
     python evals/compare_baseline.py evals/results/latest-docker-claude.json
     python evals/compare_baseline.py evals/results/latest-docker.json --against HEAD~2
-    python evals/compare_baseline.py evals/results/latest-docker-claude-bge.json --baseline evals/results/latest-docker-claude.json
+    python evals/compare_baseline.py evals/results/latest-docker-claude-norerank.json --baseline evals/results/latest-docker-claude.json
 """
 import argparse
 import json

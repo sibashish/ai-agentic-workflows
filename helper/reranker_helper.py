@@ -1,13 +1,16 @@
 """
-Optional cross-encoder reranker (bge-reranker) for Jira runbook candidates, before the RelevanceCheck gate.
+Cross-encoder reranker (bge-reranker) for Jira runbook candidates, before the RelevanceCheck gate.
 
-Off unless RERANKER=bge. sentence-transformers (and PyTorch) are imported lazily, so the rest of the
-repo runs without them; install with `pip install -r requirements-reranker.txt`. The model weights
+On by default (RERANKER=bge; RERANKER=off disables it). On the 22-ticket seed data it is the only thing that
+ranks the right ticket first for every golden case (E-020 re-measurement). sentence-transformers (and PyTorch)
+are imported lazily and are optional: without them the reranker is skipped, so the rest of the repo still runs;
+install with `pip install -r requirements-reranker.txt`. The model weights
 (~2 GB) download from the Hugging Face Hub on first use and are cached in ~/.cache/huggingface/.
 
 Playbooks are not reranked: on the golden set both bge-reranker-base and v2-m3 ranked an acceptable
 playbook first less often than vector search (see docs/rerankers-explained.md).
 """
+import importlib.util
 import logging
 import os
 import time
@@ -26,8 +29,17 @@ RERANK_FETCH_K = int(os.getenv("RERANK_FETCH_K", "9"))
 _model = None
 
 
+def reranker_requested() -> bool:
+    return os.getenv("RERANKER", "bge").lower() == "bge"
+
+
+def reranker_installed() -> bool:
+    return importlib.util.find_spec("sentence_transformers") is not None
+
+
 def reranker_enabled() -> bool:
-    return os.getenv("RERANKER", "off").lower() == "bge"
+    """On unless RERANKER=off, or sentence-transformers isn't installed (then retrieval runs without it)."""
+    return reranker_requested() and reranker_installed()
 
 
 def _model_and_revision() -> tuple[str, str | None]:

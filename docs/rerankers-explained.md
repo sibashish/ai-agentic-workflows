@@ -1,6 +1,6 @@
 # Rerankers: what they are and how this repo uses one
 
-> **Status:** implemented (2026-12-04), off by default. **Update 2026-12-06:** with the engine filter on, it no longer improves ranking or gate results measurably (section 4), and a score cut-off was measured and not adopted (section 8). With `RERANKER=bge`, a local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 4). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
+> **Status:** implemented (2026-12-04), **on by default since 2026-12-06** (E-020 re-measurement, section 4: on the 22-ticket data it is what ranks the right ticket first in every case; retrieve-then-rerank is also the standard pattern). `RERANKER=off` or `--reranker off` skips it, and it is skipped automatically when `sentence-transformers` isn't installed. A score cut-off was measured and not adopted (section 8). A local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 4). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
 
 ## 1. What is a reranker?
 
@@ -123,7 +123,20 @@ The engine filter (E-005) now drops wrong-engine tickets before the reranker see
 | Playbook precision | 95.8%, 88.0%, 100% | 95.5%, 95.8%, 95.5% |
 | Time per 47-case run | ~92 s | ~115 s |
 
-Ranking is already perfect without the reranker, and the gate metrics with it fall inside the no-reranker spread. It stays available (`--reranker bge`) but is not worth turning on for this data; a larger corpus, where same-engine candidates compete, could change that. The Gemini side is still to run.
+Ranking is already perfect without the reranker, and the gate metrics with it fall inside the no-reranker spread. At that point it was left off: not worth turning on for this data; a larger corpus, where same-engine candidates compete, could change that.
+
+### After the richer seed data (E-020, 2026-12-06, 61 cases): now on by default
+
+With 22 tickets, same-engine near-duplicates appeared, as predicted. For `ERROR 1205 Lock wait timeout` (`bench-q2`), the new metadata-lock ticket DBRE-258 (which mentions `lock_wait_timeout`) ranked above the correct row-lock ticket DBRE-104. Claude Haiku 5.5, Docker, one run per side:
+
+| | No reranker | bge-reranker-v2-m3 |
+| :--- | :--- | :--- |
+| Expected ticket ranked first (retrieval only, the same every run) | 97.1% | **100%** |
+| Wrong-engine ticket ranked first | 0% | 0% |
+| Scope / ticket recall / wrong tickets shown | 100% / 100% / 0% | 100% / 100% / 0% |
+| Playbook precision | 97.6% | 100% (a `norun-mongo` flip; playbooks aren't reranked, so variance) |
+
+The reranker fixes the ordering; the gate had already rejected the near-duplicate, so what the user sees didn't change in this run. It was turned **on by default** because retrieve-then-rerank is the standard pattern, it now shows the ranking benefit it exists for, and that benefit grows with the corpus (the right ticket can otherwise fall out of the top 3 the gate sees). Cost: ~0.5 s per question and a ~2 GB model. The Gemini side is still to run.
 
 ## 5. Implementation
 
@@ -180,16 +193,17 @@ if rerank:
 ```bash
 pip install -r requirements-reranker.txt                          # once; adds PyTorch (~40 packages)
 
-python vectordb_rag_troubleshooting.py --reranker bge             # interactive RAG with reranking
-RUN_EVALS=1 RERANKER=bge pytest -s                                # writes latest-docker-bge.json
-RUN_EVALS=1 RERANKER=bge LLM_PROVIDER=claude pytest -s            # writes latest-docker-claude-bge.json
-python evals/compare_baseline.py evals/results/latest-docker-claude-bge.json \
-    --baseline evals/results/latest-docker-claude.json            # reranked vs not, standalone
+python vectordb_rag_troubleshooting.py                            # interactive RAG; reranking is on by default
+python vectordb_rag_troubleshooting.py --reranker off             # without it
+RUN_EVALS=1 pytest -s                                             # reranked (default): writes latest-docker.json
+RUN_EVALS=1 RERANKER=off LLM_PROVIDER=claude pytest -s            # writes latest-docker-claude-norerank.json
+python evals/compare_baseline.py evals/results/latest-docker-claude-norerank.json \
+    --baseline evals/results/latest-docker-claude.json            # not reranked vs default, standalone
 ```
 
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `RERANKER` | `off` | `bge` enables the cross-encoder |
+| `RERANKER` | `bge` | `off` skips the cross-encoder (also skipped when `sentence-transformers` isn't installed) |
 | `RERANKER_MODEL` | `BAAI/bge-reranker-v2-m3` | Any Hugging Face cross-encoder |
 | `RERANKER_REVISION` | pinned commit for the default model | Hub commit to load; unset for other models |
 | `RERANK_FETCH_K` | `9` | Runbook candidates fetched before reranking to 3 |

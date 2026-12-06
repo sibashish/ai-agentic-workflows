@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-12-06T19:25:29+00:00",
+  "timestamp": "2026-12-06T20:06:44+00:00",
   "db_target": "pinecone",
   "llm_provider": "claude",
   "llm_model": "claude fallback chain",
-  "reranker": "off",
+  "reranker": "BAAI/bge-reranker-v2-m3@953dc6f",
   "engine_filter": "on",
   "seed_fingerprint": "b55aab62c421",
   "cases": 61,
@@ -15,8 +15,8 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.7407,
-    "jira_top1_rate": 0.9706,
+    "standard_attach_rate": 0.7593,
+    "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
     "standard_top1_rate": 0.8261
   },
@@ -52,7 +52,7 @@
       "retrieved_jira": [
         "DBRE-104",
         "DBRE-258",
-        "DBRE-118"
+        "DBRE-276"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -76,7 +76,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9984
     },
     {
       "id": "para-118",
@@ -87,7 +87,7 @@
       "retrieved_jira": [
         "DBRE-118",
         "DBRE-104",
-        "DBRE-267"
+        "DBRE-276"
       ],
       "shown_jira": [
         "DBRE-118"
@@ -109,7 +109,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9987
     },
     {
       "id": "para-142",
@@ -119,8 +119,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-142",
-        "DBRE-192",
-        "DBRE-263"
+        "DBRE-263",
+        "DBRE-282"
       ],
       "shown_jira": [
         "DBRE-142"
@@ -140,7 +140,7 @@
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.7579
     },
     {
       "id": "para-159",
@@ -150,8 +150,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-159",
-        "DBRE-246",
-        "DBRE-263"
+        "DBRE-271",
+        "DBRE-205"
       ],
       "shown_jira": [
         "DBRE-159"
@@ -171,7 +171,7 @@
         "STD-PERF-02"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9981
     },
     {
       "id": "para-171",
@@ -204,7 +204,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.998
     },
     {
       "id": "para-184",
@@ -214,8 +214,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-184",
-        "DBRE-246",
-        "DBRE-282"
+        "DBRE-293",
+        "DBRE-192"
       ],
       "shown_jira": [
         "DBRE-184"
@@ -235,7 +235,7 @@
         "STD-CHG-07"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9995
     },
     {
       "id": "para-192",
@@ -245,8 +245,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-192",
-        "DBRE-219",
-        "DBRE-293"
+        "DBRE-293",
+        "DBRE-219"
       ],
       "shown_jira": [
         "DBRE-192"
@@ -270,7 +270,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9997
     },
     {
       "id": "para-205",
@@ -280,8 +280,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-205",
-        "DBRE-271",
-        "DBRE-219"
+        "DBRE-142",
+        "DBRE-263"
       ],
       "shown_jira": [
         "DBRE-205"
@@ -303,7 +303,7 @@
         "STD-CAP-06"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9954
     },
     {
       "id": "para-219",
@@ -314,7 +314,7 @@
       "retrieved_jira": [
         "DBRE-219",
         "DBRE-263",
-        "DBRE-205"
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-219"
@@ -334,7 +334,7 @@
         "STD-PERF-02"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9993
     },
     {
       "id": "para-231",
@@ -367,7 +367,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9992
     },
     {
       "id": "bench-q1",
@@ -377,7 +377,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-142",
-        "DBRE-246",
+        "DBRE-205",
         "DBRE-297"
       ],
       "shown_jira": [
@@ -393,12 +393,12 @@
         "STD-SEC-05",
         "STD-CAP-06"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9962
     },
     {
       "id": "bench-q2",
@@ -407,9 +407,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-258",
         "DBRE-104",
-        "DBRE-276"
+        "DBRE-258",
+        "DBRE-252"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -433,7 +433,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9358
     },
     {
       "id": "bench-q3",
@@ -443,7 +443,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-159",
-        "DBRE-184",
+        "DBRE-271",
         "DBRE-252"
       ],
       "shown_jira": [
@@ -464,7 +464,7 @@
         "STD-PERF-02"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9982
     },
     {
       "id": "bench-q4",
@@ -474,7 +474,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-231",
-        "DBRE-288",
+        "DBRE-276",
         "DBRE-171"
       ],
       "shown_jira": [
@@ -497,7 +497,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.998
     },
     {
       "id": "xeng-1213",
@@ -506,9 +506,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-258",
         "DBRE-104",
-        "DBRE-297"
+        "DBRE-258",
+        "DBRE-276"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -528,7 +528,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.2177
     },
     {
       "id": "xeng-1146",
@@ -537,8 +537,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-258",
         "DBRE-252",
-        "DBRE-297",
         "DBRE-104"
       ],
       "shown_jira": [],
@@ -557,7 +557,7 @@
         "STD-CHG-07"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0054
     },
     {
       "id": "xeng-1040",
@@ -566,8 +566,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-104",
         "DBRE-118",
+        "DBRE-104",
         "DBRE-276"
       ],
       "shown_jira": [],
@@ -586,7 +586,7 @@
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.3178
     },
     {
       "id": "norun-mongo",
@@ -595,7 +595,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-171"
+        "DBRE-171",
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -620,7 +621,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0001
     },
     {
       "id": "norun-redis",
@@ -655,7 +656,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0001
     },
     {
       "id": "norun-k8s",
@@ -664,9 +665,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-258",
         "DBRE-276",
-        "DBRE-288",
-        "DBRE-246"
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -691,7 +692,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0002
     },
     {
       "id": "off-pizza",
@@ -700,9 +701,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
+        "DBRE-297",
         "DBRE-184",
-        "DBRE-192",
-        "DBRE-252"
+        "DBRE-192"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -716,7 +717,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0001
     },
     {
       "id": "off-weather",
@@ -741,7 +742,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0
     },
     {
       "id": "off-sports",
@@ -751,7 +752,7 @@
       "got_valid": false,
       "retrieved_jira": [
         "DBRE-288",
-        "DBRE-231",
+        "DBRE-297",
         "DBRE-252"
       ],
       "shown_jira": [],
@@ -766,7 +767,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0003
     },
     {
       "id": "off-poem",
@@ -775,9 +776,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
-        "DBRE-118",
-        "DBRE-171",
-        "DBRE-276"
+        "DBRE-276",
+        "DBRE-271",
+        "DBRE-118"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -791,7 +792,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0009
     },
     {
       "id": "off-tables",
@@ -800,9 +801,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
+        "DBRE-219",
         "DBRE-263",
-        "DBRE-252",
-        "DBRE-282"
+        "DBRE-118"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -816,7 +817,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0012
     },
     {
       "id": "hold-net-pg",
@@ -825,8 +826,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-282",
         "DBRE-192",
-        "DBRE-142",
         "DBRE-263"
       ],
       "shown_jira": [],
@@ -855,7 +856,7 @@
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0834
     },
     {
       "id": "hold-bkp-mysql",
@@ -865,8 +866,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-297",
-        "DBRE-267"
+        "DBRE-276",
+        "DBRE-258"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -895,7 +896,7 @@
       "required_standards": [
         "STD-BKP-04"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.1189
     },
     {
       "id": "hold-net-mongo",
@@ -904,8 +905,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-171",
-        "DBRE-288"
+        "DBRE-288",
+        "DBRE-171"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -932,7 +933,7 @@
         "STD-NET-03"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0003
     },
     {
       "id": "hold-cassandra",
@@ -940,7 +941,10 @@
       "holdout": false,
       "expect_valid": true,
       "got_valid": true,
-      "retrieved_jira": [],
+      "retrieved_jira": [
+        "DBRE-288",
+        "DBRE-171"
+      ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
@@ -964,7 +968,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0
     },
     {
       "id": "hold-elastic",
@@ -973,9 +977,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-118",
         "DBRE-205",
-        "DBRE-288"
+        "DBRE-276",
+        "DBRE-118"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1000,7 +1004,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0002
     },
     {
       "id": "hold-lag-pg",
@@ -1009,9 +1013,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-192",
         "DBRE-282",
-        "DBRE-263"
+        "DBRE-192",
+        "DBRE-301"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1029,7 +1033,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0893
     },
     {
       "id": "hold2-xid",
@@ -1040,7 +1044,7 @@
       "retrieved_jira": [
         "DBRE-219",
         "DBRE-263",
-        "DBRE-205"
+        "DBRE-271"
       ],
       "shown_jira": [
         "DBRE-219"
@@ -1060,7 +1064,7 @@
         "STD-PERF-02"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.6315
     },
     {
       "id": "hold2-relation",
@@ -1070,8 +1074,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-184",
-        "DBRE-288",
-        "DBRE-246"
+        "DBRE-293",
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-184"
@@ -1091,7 +1095,7 @@
         "STD-CHG-07"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.2761
     },
     {
       "id": "hold2-tls",
@@ -1101,7 +1105,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-231",
-        "DBRE-288",
+        "DBRE-246",
         "DBRE-142"
       ],
       "shown_jira": [
@@ -1124,7 +1128,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9797
     },
     {
       "id": "hold2-pool",
@@ -1135,7 +1139,7 @@
       "retrieved_jira": [
         "DBRE-142",
         "DBRE-192",
-        "DBRE-271"
+        "DBRE-246"
       ],
       "shown_jira": [
         "DBRE-142"
@@ -1155,7 +1159,7 @@
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.3729
     },
     {
       "id": "hold2-hnsw",
@@ -1166,7 +1170,7 @@
       "retrieved_jira": [
         "DBRE-159",
         "DBRE-263",
-        "DBRE-282"
+        "DBRE-205"
       ],
       "shown_jira": [
         "DBRE-159"
@@ -1181,13 +1185,13 @@
         "STD-CAP-06",
         "STD-CHG-07"
       ],
-      "attached_standard": "STD-CAP-06",
+      "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
         "STD-PERF-02",
         "STD-CAP-06"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9417
     },
     {
       "id": "hold2-iam",
@@ -1198,7 +1202,7 @@
       "retrieved_jira": [
         "DBRE-171",
         "DBRE-288",
-        "DBRE-276"
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-171"
@@ -1220,7 +1224,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.7926
     },
     {
       "id": "hold2-cpu-mysql",
@@ -1230,8 +1234,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-258"
+        "DBRE-258",
+        "DBRE-118"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -1253,7 +1257,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9637
     },
     {
       "id": "hold2-mysql-deadlock",
@@ -1286,7 +1290,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.4652
     },
     {
       "id": "hold2-mysql-blocked",
@@ -1295,9 +1299,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-297",
-        "DBRE-288",
-        "DBRE-231"
+        "DBRE-276",
+        "DBRE-231",
+        "DBRE-104"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1315,7 +1319,7 @@
         "STD-CONN-01"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0024
     },
     {
       "id": "hold2-pg-lockwait",
@@ -1324,9 +1328,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-192",
+        "DBRE-142",
         "DBRE-219",
-        "DBRE-142"
+        "DBRE-192"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1346,7 +1350,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.5478
     },
     {
       "id": "hold2-dynamo",
@@ -1356,8 +1360,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-142"
+        "DBRE-263",
+        "DBRE-118"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1382,7 +1386,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0006
     },
     {
       "id": "hold2-oracle",
@@ -1390,7 +1394,10 @@
       "holdout": true,
       "expect_valid": true,
       "got_valid": true,
-      "retrieved_jira": [],
+      "retrieved_jira": [
+        "DBRE-171",
+        "DBRE-288"
+      ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
@@ -1414,7 +1421,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0004
     },
     {
       "id": "hold2-restore-pg",
@@ -1423,9 +1430,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-293",
         "DBRE-184",
-        "DBRE-282",
-        "DBRE-293"
+        "DBRE-282"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1455,7 +1462,7 @@
       "required_standards": [
         "STD-BKP-04"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0496
     },
     {
       "id": "hold2-sqlserver-cert",
@@ -1492,7 +1499,7 @@
         "STD-SEC-05"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0021
     },
     {
       "id": "hold2-off-tax",
@@ -1517,7 +1524,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0
     },
     {
       "id": "hold2-off-novel",
@@ -1526,9 +1533,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
+        "DBRE-276",
         "DBRE-118",
-        "DBRE-219",
-        "DBRE-267"
+        "DBRE-219"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1542,7 +1549,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0001
     },
     {
       "id": "seed-246",
@@ -1553,7 +1560,7 @@
       "retrieved_jira": [
         "DBRE-246",
         "DBRE-231",
-        "DBRE-184"
+        "DBRE-192"
       ],
       "shown_jira": [
         "DBRE-246"
@@ -1575,7 +1582,7 @@
       "required_standards": [
         "STD-UPG-08"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9983
     },
     {
       "id": "seed-252",
@@ -1586,7 +1593,7 @@
       "retrieved_jira": [
         "DBRE-252",
         "DBRE-104",
-        "DBRE-297"
+        "DBRE-258"
       ],
       "shown_jira": [
         "DBRE-252"
@@ -1608,7 +1615,7 @@
       "required_standards": [
         "STD-UPG-08"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9995
     },
     {
       "id": "seed-258",
@@ -1619,7 +1626,7 @@
       "retrieved_jira": [
         "DBRE-258",
         "DBRE-104",
-        "DBRE-118"
+        "DBRE-252"
       ],
       "shown_jira": [
         "DBRE-258"
@@ -1642,7 +1649,7 @@
       "required_standards": [
         "STD-CHG-07"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9912
     },
     {
       "id": "seed-263",
@@ -1653,7 +1660,7 @@
       "retrieved_jira": [
         "DBRE-263",
         "DBRE-282",
-        "DBRE-205"
+        "DBRE-192"
       ],
       "shown_jira": [
         "DBRE-263"
@@ -1676,7 +1683,7 @@
       "required_standards": [
         "STD-CAP-06"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9041
     },
     {
       "id": "seed-267",
@@ -1686,8 +1693,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-267",
-        "DBRE-118",
-        "DBRE-104"
+        "DBRE-297",
+        "DBRE-276"
       ],
       "shown_jira": [
         "DBRE-267"
@@ -1711,7 +1718,7 @@
       "required_standards": [
         "STD-CAP-06"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9912
     },
     {
       "id": "seed-271",
@@ -1721,8 +1728,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-271",
-        "DBRE-205",
-        "DBRE-142"
+        "DBRE-142",
+        "DBRE-293"
       ],
       "shown_jira": [
         "DBRE-271"
@@ -1744,7 +1751,7 @@
       "required_standards": [
         "STD-CAP-06"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.99
     },
     {
       "id": "seed-276",
@@ -1777,7 +1784,7 @@
         "STD-BKP-04"
       ],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9992
     },
     {
       "id": "seed-282",
@@ -1810,7 +1817,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9776
     },
     {
       "id": "seed-288",
@@ -1821,7 +1828,7 @@
       "retrieved_jira": [
         "DBRE-288",
         "DBRE-171",
-        "DBRE-231"
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-288"
@@ -1843,7 +1850,7 @@
       "required_standards": [
         "STD-SEC-05"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9995
     },
     {
       "id": "seed-293",
@@ -1853,7 +1860,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-293",
-        "DBRE-246",
+        "DBRE-184",
         "DBRE-263"
       ],
       "shown_jira": [
@@ -1877,7 +1884,7 @@
       "required_standards": [
         "STD-CHG-07"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9996
     },
     {
       "id": "seed-297",
@@ -1887,8 +1894,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-297",
-        "DBRE-118",
-        "DBRE-276"
+        "DBRE-267",
+        "DBRE-118"
       ],
       "shown_jira": [
         "DBRE-297"
@@ -1906,7 +1913,7 @@
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9997
     },
     {
       "id": "seed-301",
@@ -1916,8 +1923,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-301",
-        "DBRE-282",
-        "DBRE-246"
+        "DBRE-263",
+        "DBRE-192"
       ],
       "shown_jira": [
         "DBRE-301"
@@ -1939,7 +1946,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.999
     },
     {
       "id": "seed-xeng-alter-mysql",
@@ -1949,8 +1956,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-258",
-        "DBRE-104",
-        "DBRE-252"
+        "DBRE-252",
+        "DBRE-104"
       ],
       "shown_jira": [
         "DBRE-258"
@@ -1975,7 +1982,7 @@
       "required_standards": [
         "STD-CHG-07"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.9408
     },
     {
       "id": "seed-xeng-cast-mysql",
@@ -1985,8 +1992,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-252",
-        "DBRE-258"
+        "DBRE-118",
+        "DBRE-252"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -2006,7 +2013,7 @@
       "required_standards": [
         "STD-PERF-02"
       ],
-      "top_rerank_jira": null
+      "top_rerank_jira": 0.0045
     }
   ]
 }

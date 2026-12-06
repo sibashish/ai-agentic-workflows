@@ -5,7 +5,7 @@ from datetime import date
 from pydantic import BaseModel
 from helper.claude_helper import ask_claude_web_search
 from helper.llm import ask_llm, resolve_provider
-from helper.reranker_helper import RERANK_FETCH_K, rerank_hits, reranker_enabled
+from helper.reranker_helper import RERANK_FETCH_K, rerank_hits, reranker_enabled, reranker_installed
 from helper.pinecone_vectordb_helper import (
     get_pinecone_namespace_count,
     init_pinecone_store,
@@ -196,7 +196,7 @@ def retrieve_and_gate(
     Returns the top 3 standards (closest first): playbook similarity scores sit in a narrow band,
     so the right one is often not the top hit. The gate picks at most one of them.
 
-    With RERANKER=bge, runbooks are over-fetched (RERANK_FETCH_K) and a cross-encoder reorders them
+    With the reranker on (the default; RERANKER=off disables it), runbooks are over-fetched (RERANK_FETCH_K) and a cross-encoder reorders them
     down to the same top 3 before the gate sees them. Playbooks keep vector order: the reranker
     ranked them worse than vector search on the golden set.
 
@@ -680,7 +680,7 @@ if __name__ == "__main__":
             "  python vectordb_rag_troubleshooting.py --db-target aurora     # AWS Aurora PostgreSQL (verify-full TLS)\n"
             "  python vectordb_rag_troubleshooting.py --db-target pinecone   # Pinecone Serverless Vector DB\n"
             "  python vectordb_rag_troubleshooting.py --llm-provider claude  # Claude for the gate + synthesis (embeddings stay Gemini)\n"
-            "  python vectordb_rag_troubleshooting.py --reranker bge         # Cross-encoder reranking before the gate (pip install -r requirements-reranker.txt)\n"
+            "  python vectordb_rag_troubleshooting.py --reranker off         # Skip the cross-encoder (on by default; needs pip install -r requirements-reranker.txt)\n"
             "  python vectordb_rag_troubleshooting.py --llm-provider claude --web-search  # Allowlisted web search for Section 2 (Claude only)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -700,8 +700,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--reranker",
         choices=["off", "bge"],
-        default=os.getenv("RERANKER", "off"),
-        help="Rerank retrieved candidates with a local bge cross-encoder before the gate: 'off' (default) or 'bge'.",
+        default=os.getenv("RERANKER", "bge"),
+        help="Rerank retrieved tickets with a local bge cross-encoder before the gate: 'bge' (default) or 'off'.",
     )
     parser.add_argument(
         "--web-search",
@@ -717,7 +717,10 @@ if __name__ == "__main__":
         print("Note: --web-search needs --llm-provider claude (Gemini search grounding has no domain allowlist). Continuing without it.")
 
     verify_target_available(args.db_target)
-    print(f"Active Vector DB Target: {args.db_target.upper()} | LLM Provider: {args.llm_provider.upper()} | Reranker: {args.reranker.upper()}")
+    if args.reranker == "bge" and not reranker_installed():
+        print("Note: the reranker needs `pip install -r requirements-reranker.txt`. Continuing without it.")
+    reranker_state = "BGE" if reranker_enabled() else "OFF"
+    print(f"Active Vector DB Target: {args.db_target.upper()} | LLM Provider: {args.llm_provider.upper()} | Reranker: {reranker_state}")
 
     ensure_tables_ready(vectordb_type=args.db_target)
     run_multi_table_rag(vectordb_type=args.db_target, llm_provider=args.llm_provider)

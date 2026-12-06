@@ -31,8 +31,8 @@ RESULTS_DIR = EVAL_DIR / "results"
 DB_TARGET = os.getenv("EVAL_DB_TARGET", "docker")
 LLM_PROVIDER = resolve_provider()
 BASE_RUN_NAME = DB_TARGET if LLM_PROVIDER == "gemini" else f"{DB_TARGET}-{LLM_PROVIDER}"
-# Reranked runs get their own results file; their comparison baseline is the committed non-reranked file
-RUN_NAME = f"{BASE_RUN_NAME}-bge" if reranker_enabled() else BASE_RUN_NAME
+# The reranker is on by default; runs without it get their own results file, compared with the default baseline
+RUN_NAME = BASE_RUN_NAME if reranker_enabled() else f"{BASE_RUN_NAME}-norerank"
 RERANKER = reranker_label()
 # Pin Gemini to one model so rate-limit fallbacks can't silently change what a run measures.
 # flash-lite is the model that answered the committed Gemini baselines; override with GEMINI_MODEL.

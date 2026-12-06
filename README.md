@@ -161,7 +161,7 @@ After the E-014 label fix (`hold2-hnsw`, see `docs/llm-evals-guide.md`), one mor
 - **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine; now removed before the gate by the playbook engine filter, E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one; that label was too strict and was fixed (E-014, see `docs/llm-evals-guide.md`).
 - **Still open on the older cases:** Gemini rejects the Kubernetes question as off-topic in both runs (Claude did once too) and still attaches the performance playbook to MongoDB.
 - **History:** the E-006/E-007 gate prompt change and its 3-run A/B test are in the evals guide.
-- **The bge reranker no longer adds measurable value (E-012, Claude, 3 runs each).** With the engine filter on, ranking is already perfect without it (expected ticket first 100%, wrong-engine ticket first 0%), and gate metrics with the reranker (scope 100%, playbook precision 95.5–95.8%) sit inside the no-reranker spread. The filter now delivers the wins the reranker used to (see `docs/rerankers-explained.md`); the reranker still costs about 0.5 s per query and a 2 GB model. The Gemini side of this comparison is still to run.
+- **The bge reranker no longer adds measurable value (E-012, Claude, 3 runs each).** With the engine filter on, ranking is already perfect without it (expected ticket first 100%, wrong-engine ticket first 0%), and gate metrics with the reranker (scope 100%, playbook precision 95.5–95.8%) sit inside the no-reranker spread. The filter now delivers the wins the reranker used to (see `docs/rerankers-explained.md`); the reranker still costs about 0.5 s per query and a 2 GB model. The Gemini side of this comparison is still to run. **Superseded on 2026-12-06:** on the 22-ticket data (E-020) the reranker fixed a near-duplicate ordering (expected ticket first 97.1% → 100%) and is now on by default; see `docs/rerankers-explained.md` section 4.
 - **Pinecone matches Docker (E-011, Claude, 1 run on 47 cases):** every threshold passes, scope 100%, ticket recall 100%, playbook precision 95.5%. Pinecone on Gemini and Aurora on the 47-case set are still to run.
 - **Both providers vary between identical runs.** Expect 2–3 cases to move between runs; judge prompt changes on several runs, not one.
 
@@ -245,7 +245,7 @@ cd ai-agentic-workflows
 
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-reranker.txt   # the reranker is on by default (~2 GB model on first use); skip the second file to run without it
 
 cp .env.example .env   # set GEMINI_API_KEY, POSTGRES_PASSWORD, and (optionally) ANTHROPIC_API_KEY / PINECONE_API_KEY / AURORA_* vars
 ```
@@ -271,9 +271,8 @@ To run the gate and synthesis on Claude instead of Gemini (requires `ANTHROPIC_A
 ```bash
 python vectordb_rag_troubleshooting.py --db-target docker --llm-provider claude   # or set LLM_PROVIDER=claude
 
-# Optional: rerank Jira candidates with a local cross-encoder before the gate (~2 GB model download on first use)
-pip install -r requirements-reranker.txt
-python vectordb_rag_troubleshooting.py --db-target docker --reranker bge           # or set RERANKER=bge
+# Tickets are reranked by a local cross-encoder before the gate (on by default); to skip it:
+python vectordb_rag_troubleshooting.py --db-target docker --reranker off           # or set RERANKER=off
 ```
 
 ### 3. Other Workflows
@@ -294,7 +293,7 @@ tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 | `ANTHROPIC_API_KEY`, `LLM_PROVIDER`, `CLAUDE_EFFORT` | Claude calls; default LLM provider (`gemini`); Claude effort (`low`) |
 | `RUN_EVALS`, `EVAL_DB_TARGET` | Enable the eval suite; its vector backend (`docker`) |
 | `GEMINI_MODEL` | Pin one Gemini model, no fallback (evals default to `gemini-3.5-flash-lite`) |
-| `RERANKER`, `RERANKER_MODEL`, `RERANKER_REVISION`, `RERANK_FETCH_K`, `HF_HUB_OFFLINE` | Optional cross-encoder for Jira candidates (`off`; `bge` = `BAAI/bge-reranker-v2-m3`, pinned revision; 9 candidates reranked to 3); `HF_HUB_OFFLINE=1` skips the Hub check once cached |
+| `RERANKER`, `RERANKER_MODEL`, `RERANKER_REVISION`, `RERANK_FETCH_K`, `HF_HUB_OFFLINE` | Cross-encoder for Jira candidates (`bge` by default = `BAAI/bge-reranker-v2-m3`, pinned revision, 9 candidates reranked to 3; `off` skips it; skipped automatically if `sentence-transformers` isn't installed); `HF_HUB_OFFLINE=1` skips the Hub check once cached |
 | `EMBEDDING_CACHE` | Embedding cache file (`.cache/embeddings.sqlite3`), or `off` |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`, `DB_SSLMODE` (or `DATABASE_URL`) | `docker` target |
 | `AURORA_DB_HOST`, `AURORA_SECRET_ARN`, `AURORA_DB_PORT`, `AURORA_DB_NAME`, `AURORA_DB_USER`, `AURORA_SSL_ROOT_CERT`, `AWS_REGION` | `aurora` target |
