@@ -378,7 +378,7 @@
     "expect_valid": true,
     "expected_jira": ["DBRE-159"],
     "forbidden_jira": [],
-    "acceptable_standards": [],
+    "acceptable_standards": ["STD-PERF-02"],
     "required_standards": []
   },
   {

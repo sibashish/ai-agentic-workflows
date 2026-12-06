@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-06T05:43:33+00:00",
+  "timestamp": "2026-12-06T18:09:26+00:00",
   "db_target": "docker",
   "llm_provider": "gemini",
   "llm_model": "gemini-3.5-flash-lite",
@@ -7,17 +7,17 @@
   "engine_filter": "on",
   "cases": 47,
   "metrics": {
-    "scope_accuracy": 0.9787,
+    "scope_accuracy": 1.0,
     "retrieval_recall": 1.0,
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 0.871,
+    "standard_precision": 0.875,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.7949,
+    "standard_attach_rate": 0.8,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.8571
+    "standard_top1_rate": 0.8621
   },
   "holdout_cases": 16,
   "holdout_metrics": {
@@ -26,12 +26,12 @@
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 0.75,
+    "standard_precision": 0.8333,
     "standard_recall": 1.0,
     "standard_attach_rate": 0.8571,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.9
+    "standard_top1_rate": 0.9091
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -644,7 +644,7 @@
         "STD-PERF-02",
         "STD-NET-03"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-PERF-02",
       "acceptable_standards": [],
       "required_standards": [],
       "top_rerank_jira": null
@@ -654,7 +654,7 @@
       "group": "no_runbook",
       "holdout": false,
       "expect_valid": true,
-      "got_valid": false,
+      "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
         "DBRE-142",
@@ -1173,7 +1173,9 @@
         "STD-BKP-04"
       ],
       "attached_standard": "STD-PERF-02",
-      "acceptable_standards": [],
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },

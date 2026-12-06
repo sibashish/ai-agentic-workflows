@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-06T05:56:14+00:00",
+  "timestamp": "2026-12-06T18:07:50+00:00",
   "db_target": "docker",
   "llm_provider": "claude",
   "llm_model": "claude fallback chain",
@@ -14,10 +14,10 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.55,
+    "standard_attach_rate": 0.575,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.8571
+    "standard_top1_rate": 0.8621
   },
   "holdout_cases": 16,
   "holdout_metrics": {
@@ -28,10 +28,10 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.6429,
+    "standard_attach_rate": 0.7143,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.9
+    "standard_top1_rate": 0.9091
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -1172,8 +1172,10 @@
         "STD-NET-03",
         "STD-BKP-04"
       ],
-      "attached_standard": null,
-      "acceptable_standards": [],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },
@@ -1316,9 +1318,7 @@
         "DBRE-142",
         "DBRE-219"
       ],
-      "shown_jira": [
-        "DBRE-142"
-      ],
+      "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
         "DBRE-104"

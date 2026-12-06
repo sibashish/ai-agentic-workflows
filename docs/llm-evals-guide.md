@@ -53,8 +53,10 @@ The three `*_top1_rate` metrics measure ranking, which is what a reranker change
 | Playbook attached (info) | | 82.0%, 79.5% | 61.5%, 62.5%, 55.0% | 85.7% / 71.4% |
 | Tests passed | | 6 / 6 in both runs | 6 / 6 in all 3 runs | |
 
+After the E-014 label fix (`hold2-hnsw`, below), one more run each, and these are now the committed `latest-docker.json` and `latest-docker-claude.json`: Gemini scope 100%, standard precision 87.5% (held-out 83.3%), attached 80.0%; Claude 100% on every gated metric including held-out playbooks, attached 57.5%. Gemini's remaining wrong playbooks are `norun-mongo`, `norun-redis` and `hold2-oracle` (E-007b) and `hold2-mysql-blocked`.
+
 - **Retrieval, the engine filter and the gate's ticket and scope decisions generalize:** on the 16 unseen held-out cases, both providers got scope and tickets 100% right.
-- **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine, still open as E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one, which may mean that label is too strict.
+- **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine, still open as E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one; that label was too strict and was fixed (E-014, below).
 - **Still open on the older cases:** Gemini rejects the Kubernetes question as off-topic in both runs (Claude did once too) and still attaches the performance playbook to MongoDB.
 - **History:** the E-006/E-007 gate prompt change and its 3-run A/B test are below, under "Gate prompt changes".
 - **The bge reranker no longer adds measurable value (E-012, Claude, 3 runs each).** With the engine filter on, ranking is already perfect without it (expected ticket first 100%, wrong-engine ticket first 0%), and gate metrics with the reranker (scope 100%, playbook precision 95.5–95.8%) sit inside the no-reranker spread. The filter now delivers the wins the reranker used to (see `docs/rerankers-explained.md`); the reranker still costs about 0.5 s per query and a 2 GB model. The Gemini side of this comparison is still to run.
@@ -162,7 +164,9 @@ The 6 `hold-*` cases shaped the E-006/E-007 prompt, so they were no longer held 
 
 Rules for keeping them held out: never change the prompt because of a `hold2-*` failure; when a prompt change is informed by them, retire them the same way and write new ones. Fixing a label is allowed only with a stated reason, and the change is recorded here.
 
-First results are in the baselines table above. One label to review: `hold2-hnsw` (slow pgvector index build) lists no acceptable playbook, but both providers attached the performance playbook, whose text covers "slow queries" and `CREATE INDEX CONCURRENTLY`.
+First results are in the baselines table above.
+
+**Label fix (E-014, 2026-12-06): `hold2-hnsw` now accepts STD-PERF-02 (not required).** It listed no acceptable playbook, but both providers attached the performance playbook on every backend, whose text covers "slow queries" and `CREATE INDEX CONCURRENTLY`. The two other HNSW index-build cases, `para-159` and `bench-q3`, already accept STD-PERF-02 for the same ticket (DBRE-159), so the empty label was an inconsistency in the set, not a gate error. The prompt was not changed, so the case stays held out.
 
 ---
 
