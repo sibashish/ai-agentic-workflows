@@ -9,7 +9,7 @@ How the gate eval in `evals/` works, what it found, and how to run it. It covers
 | Piece | Location |
 | :--- | :--- |
 | System under test | `retrieve_and_gate()` in `vectordb_rag_troubleshooting.py` |
-| Golden set (31 cases in 5 groups, including 6 held-out `hold-*` cases never used for tuning) | `evals/triage_golden.json` |
+| Golden set (47 cases in 5 groups, including 16 held-out `hold2-*` cases never used for tuning; the earlier `hold-*` cases are retired as held-out) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
 | Baseline comparison (printed after each run) | `evals/compare_baseline.py` |
 | Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude); `-bge` suffix with `RERANKER=bge` |
@@ -41,22 +41,23 @@ For the full step-by-step procedure, see [section 3](#3-running-the-eval-manuall
 
 The three `*_top1_rate` metrics measure ranking, which is what a reranker changes; the gate metrics measure decisions. On 2026-12-04 the bge-reranker-v2-m3 cross-encoder raised `jira_top1_rate` from 92.9% to 100% and cut `forbidden_top1_rate` from 50% to 16.7%, while gate metrics stayed within run-to-run variance (Claude 6/6, Gemini 5/6 with the same `scope_accuracy` failure). With `RERANKER=bge`, results go to a `-bge` file and are compared against the committed non-reranked baseline. Results and the reranker design are in [`rerankers-explained.md`](rerankers-explained.md).
 
-**Current Docker baselines (2026-12-06, 31 cases including 6 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini is the mean of 3 runs with the range; Claude is one run. The committed `evals/results/latest-docker.json` is the third Gemini run, `latest-docker-claude.json` the Claude run:
+**Current Docker baselines (2026-12-06, 47 cases including 16 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini shows 2 runs (a third hit the free-tier daily quota); Claude is one run. The committed `evals/results/latest-docker.json` is the second Gemini run, `latest-docker-claude.json` the Claude run:
 
-| Metric | Threshold | Gemini flash-lite (3 runs) | Claude Haiku 5.5 |
-| :--- | :--- | ---: | ---: |
-| Scope accuracy | ≥ 95% | 97.8% (96.8–100) | 100% |
-| Jira recall | ≥ 80% | 100% | 100% |
-| Wrong-engine ticket shown | ≤ 10% | 0% | 0% |
-| Standard precision | ≥ 80% | 88.9% (81.0–100) | 93.3% |
-| Standard recall | ≥ 70% | 100% | 100% |
-| Playbook attached (info) | | 77.6% (68.0–84.0) | 57.7% |
-| Tests passed | | 6 / 6 in all 3 runs | 6 / 6 |
+| Metric | Threshold | Gemini flash-lite (2 runs) | Claude Haiku 5.5 | Held-out subset: Gemini / Claude |
+| :--- | :--- | ---: | ---: | ---: |
+| Scope accuracy | ≥ 95% | 97.9%, 97.9% | 97.9% | 100% / 100% |
+| Jira recall | ≥ 80% | 100% | 100% | 100% / 100% |
+| Wrong-engine ticket shown | ≤ 10% | 0% | 0% | 0% / 0% |
+| Standard precision | ≥ 80% | 84.4%, 87.1% | 95.8% | 75% / 90% |
+| Standard recall | ≥ 70% | 100% | 100% | 100% / 100% |
+| Playbook attached (info) | | 82.0%, 79.5% | 61.5% | 85.7% / 71.4% |
+| Tests passed | | 6 / 6 in both runs | 6 / 6 | |
 
-- **Gemini's scope failure is fixed (E-006).** The gate now decides scope from the question alone, before looking at the candidates, so "we have no runbook for this" is no longer read as "off-topic". Elasticsearch is accepted in 3/3 runs (0/3 before); Kubernetes in 1/3 (0/3 before).
-- **Gemini's wrong playbooks are reduced, not gone (E-007).** Playbooks whose steps are commands for specific engines now apply only to those engines. The performance playbook is no longer attached to Cassandra (0/3 runs, was 3/3), but still to MongoDB and Redis in 2/3 runs and to the PostgreSQL `pg_wal` disk-space question in 2/3 (a category mistake, not an engine one).
-- **New one-off slips in 3 runs:** `bench-q1` got the security playbook once instead of the connectivity one, and `hold-net-pg` lost its network playbook once. Details in the evals guide.
-- **Both providers vary between identical runs.** Expect 2–3 cases to move between runs; Gemini's precision ranged from 81% to 100% across 3 runs of the same prompt. Judge prompt changes on several runs, not one.
+- **Retrieval, the engine filter and the gate's ticket and scope decisions generalize:** on the 16 unseen held-out cases, both providers got scope and tickets 100% right.
+- **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine, still open as E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one, which may mean that label is too strict.
+- **Still open on the older cases:** Gemini rejects the Kubernetes question as off-topic in both runs (Claude did once too) and still attaches the performance playbook to MongoDB.
+- **History:** the E-006/E-007 gate prompt change and its 3-run A/B test are below, under "Gate prompt changes".
+- **Both providers vary between identical runs.** Expect 2–3 cases to move between runs; judge prompt changes on several runs, not one.
 
 **Previous baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** Pinecone and Aurora results files are still these; Docker was re-run on the 31-case set above:
 
@@ -115,8 +116,7 @@ Results on Gemini flash-lite (same labels and held-out cases; Claude was unchang
 
 **Next steps:**
 - Stop Gemini attaching the performance playbook to MongoDB, Redis and the pg_wal question (still 2/3 runs after E-007).
-- Write new held-out cases; the current ones informed the E-006/E-007 prompt.
-- Re-run Pinecone and Aurora on the 31-case set to refresh their baselines.
+- Re-run Pinecone and Aurora on the 47-case set to refresh their baselines.
 - Re-seed Aurora's playbooks so its embeddings match Docker and Pinecone.
 - Run each provider 3 times and report the spread, so single-case flips (like Gemini's `ERROR 1146`) aren't mistaken for fixes.
 - Grow the set to about 50 cases.
@@ -153,6 +153,14 @@ Two edits to the gate prompt: rule 1 now decides scope from the query alone, bef
 - The lower attach rate is mostly good: the metric counts any attached playbook, so fewer wrong ones lower it, and newly in-scope questions with no playbook add to the denominator.
 - Claude, one run on B: every threshold passes, scope 100%, precision 93.3%.
 - Caveat: the held-out cases informed this prompt (they showed the earlier rule's side effects), so they are no longer fully held out. New held-out cases are needed before the next prompt change.
+
+### New held-out cases (E-013, 2026-12-06)
+
+The 6 `hold-*` cases shaped the E-006/E-007 prompt, so they were no longer held out. They now carry `"holdout": false` and a `holdout_retired` note, and stay in the set as ordinary cases. 16 new `hold2-*` cases were written from the ticket and playbook texts alone, before any run, across all five groups (7 in-domain, 3 cross-engine, 4 no-runbook, 2 off-topic), and include engines the gate had not seen (Oracle, SQL Server, DynamoDB). Each row records `holdout`, and every run prints and saves the held-out subset's metrics (`holdout_metrics` in the results file).
+
+Rules for keeping them held out: never change the prompt because of a `hold2-*` failure; when a prompt change is informed by them, retire them the same way and write new ones. Fixing a label is allowed only with a stated reason, and the change is recorded here.
+
+First results are in the baselines table above. One label to review: `hold2-hnsw` (slow pgvector index build) lists no acceptable playbook, but both providers attached the performance playbook, whose text covers "slow queries" and `CREATE INDEX CONCURRENTLY`.
 
 ---
 

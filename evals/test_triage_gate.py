@@ -122,6 +122,7 @@ def eval_run() -> dict:
             {
                 "id": case["id"],
                 "group": case["group"],
+                "holdout": case.get("holdout", False),
                 "expect_valid": case["expect_valid"],
                 "got_valid": gate.is_valid_db_issue,
                 "retrieved_jira": retrieved,
@@ -139,6 +140,9 @@ def eval_run() -> dict:
         )
 
     metrics = compute_metrics(rows)
+    # Held-out cases are never used for tuning, so this subset shows how the gate generalizes
+    holdout_rows = [r for r in rows if r.get("holdout")]
+    holdout_metrics = compute_metrics(holdout_rows) if holdout_rows else {}
 
     run = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -149,6 +153,8 @@ def eval_run() -> dict:
         "engine_filter": "on" if engine_filter_enabled() else "off",
         "cases": len(rows),
         "metrics": metrics,
+        "holdout_cases": len(holdout_rows),
+        "holdout_metrics": holdout_metrics,
         "thresholds": THRESHOLDS,
         "rows": rows,
     }
@@ -163,6 +169,10 @@ def eval_run() -> dict:
         limit = THRESHOLDS.get(name)
         bound = "" if limit is None else (f"  (max {limit})" if name == "forbidden_jira_rate" else f"  (min {limit})")
         print(f"  {name:<24} {value:.2%}{bound}")
+    if holdout_metrics:
+        print(f"  --- held-out subset ({len(holdout_rows)} cases, never used for tuning; info only) ---")
+        for name in ("scope_accuracy", "jira_recall", "forbidden_jira_rate", "standard_precision", "standard_recall"):
+            print(f"  {name:<24} {holdout_metrics[name]:.2%}")
     misses = [
         r for r in rows
         if r["expect_valid"] != r["got_valid"]

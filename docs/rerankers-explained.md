@@ -244,7 +244,7 @@ A reranker is one tool among several. They fix different failures:
 | **Citations restricted to retrieved IDs** | The model inventing tickets or links | Free | Yes: the answer cites only gate-approved IDs and URLs |
 | **Query rewriting / multi-query / HyDE** | Vague or differently worded questions | One extra LLM call | No |
 | **Faithfulness check** (LLM-as-judge on the final answer) | Answers that go beyond the retrieved text | One extra LLM call | Planned (see `llm-evals-guide.md`, section 2) |
-| **Golden-set evals with baselines** | You can't tell if any change helped | Free to run, costs labelling effort | Yes (31 cases, held-out set, ranking metrics) |
+| **Golden-set evals with baselines** | You can't tell if any change helped | Free to run, costs labelling effort | Yes (47 cases, 16 held out, ranking metrics) |
 | **Fine-tuned embeddings** | Domain jargon the general model handles poorly | High (needs labelled pairs) | No |
 
 **How they stack.** Retrieval gets the right items into the pool (hybrid search, metadata filters), reranking orders the pool, the gate decides what is allowed in, citation limits keep the answer grounded, and evals tell you whether any of it worked.
