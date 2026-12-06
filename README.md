@@ -45,6 +45,7 @@ flowchart TD
     GATE -->|off-topic| REJ[Reject query]
     GATE -->|verified context| SEC1[Section 1: internal references<br/>playbook + tickets shown verbatim]
     GATE -->|symptom only| SEC2[Section 2: AI guidance<br/>general knowledge, labelled unverified]
+    SEC2 --> SEC3[Section 3: follow-up conversation<br/>/sources /search /compare /summary /new]
 
     LLM{{"helper/llm.py<br/>ask_llm · print_llm<br/>provider = --llm-provider / LLM_PROVIDER"}}
     GEM{{"helper/gemini_helper.py<br/>ask_gemini · text_to_vector<br/>model fallback · 15s timeout"}}
@@ -70,6 +71,18 @@ flowchart TD
 3. **Two separate sections, never blended:**
    - **Section 1, internal references:** the gate-approved playbook and tickets printed as stored (ID, title, link, metadata and the excerpt verbatim). The LLM does not rewrite them, so an obsolete runbook looks obsolete. It also warns about tickets that are still open and records not updated for about two years (`STALE_AFTER_DAYS`). If nothing matched, it says `No matching ticket or runbook found.`
    - **Section 2, AI guidance:** a separate LLM call that receives the symptom only, with no internal documents, labelled as general knowledge that is not verified against internal sources. The two views are independent, so you can compare them.
+4. **Section 3, follow-up conversation:** the incident stays open. Ask follow-up questions (the AI keeps the conversation), or use a command:
+
+   | Command | What it does |
+   | :--- | :--- |
+   | `/sources` | Show Section 1 again |
+   | `/search <text>` | Run a new search and gate, for example on a new error you found; replaces the references |
+   | `/compare <ID>` | Send one internal record (ticket or playbook) to the AI on purpose and ask where it agrees or differs with its advice |
+   | `/summary` | Summarise the incident for a ticket or postmortem |
+   | `/new` | Start a new incident |
+   | `exit` | Quit |
+
+   Internal records reach the AI only through `/compare`, so Section 2 stays independent unless you ask.
 
 When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
 
@@ -124,6 +137,7 @@ These latencies include one Gemini embedding call per search and no connection p
 `evals/test_triage_gate.py` runs 31 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts, plus 6 held-out `hold-*` cases that are never used to tune the prompt. See the [evals guide](docs/llm-evals-guide.md#9-how-this-repo-does-it) for the held-out experiment that motivated them.
 
 ```bash
+pytest                                       # unit tests only, ~1 s, no API calls
 RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 ```
@@ -199,8 +213,9 @@ ai-agentic-workflows/
 │   ├── reranker_helper.py               # Optional bge cross-encoder reranker for Jira candidates
 │   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
 │   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
+├── tests/                            # Fast unit tests (fake LLM): follow-up session, engine filter, staleness
 ├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, compare_baseline.py, results/)
-├── pytest.ini                        # Adds repo root to the import path for evals
+├── pytest.ini                        # Adds repo root to the import path; runs tests/ and evals/
 ├── docker-compose.yml                # postgres-pgvector (pg17) + dbre-toolbox (profile: tools)
 ├── docker/dbre-toolbox/              # Hardened DBRE toolbox image + Aurora TLS connectivity check
 ├── k8s/dbre-ops-pod.yaml             # EKS pod running the toolbox under an IRSA service account

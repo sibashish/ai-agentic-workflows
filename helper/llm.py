@@ -33,8 +33,13 @@ def ask_llm(
     model: str | None = None,
     response_schema: Type[T] | None = None,
     provider: str | None = None,
+    history: list[dict] | None = None,
 ) -> str | T:
-    """Routes to ask_gemini() or ask_claude(). `model` overrides that provider's fallback list."""
+    """Routes to ask_gemini() or ask_claude(). `model` overrides that provider's fallback list.
+
+    `history` is the conversation so far as [{"role": "user" | "assistant", "content": str}], oldest first;
+    `prompt` is the new user turn.
+    """
     if resolve_provider(provider) == "claude":
         return ask_claude(
             prompt=prompt,
@@ -42,6 +47,7 @@ def ask_llm(
             temperature=temperature,
             model=model,
             response_schema=response_schema,
+            history=history,
         )
     return ask_gemini(
         prompt=prompt,
@@ -49,6 +55,7 @@ def ask_llm(
         temperature=temperature,
         model=model,
         response_schema=response_schema,
+        history=history,
     )
 
 

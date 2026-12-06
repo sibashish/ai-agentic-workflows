@@ -46,6 +46,7 @@ def ask_claude(
     response_schema: Type[T] | None = None,
     effort: str = DEFAULT_EFFORT,
     max_tokens: int = 16000,
+    history: list[dict] | None = None,
 ) -> str | T:
     """
     Sends a prompt to Claude with the same contract as ask_gemini():
@@ -55,6 +56,7 @@ def ask_claude(
 
     `temperature` is accepted for signature compatibility but ignored: current Claude models
     reject sampling parameters. Use `effort` to trade quality against cost and latency.
+    `history` holds earlier turns as [{"role": "user" | "assistant", "content": str}], sent before `prompt`.
     """
     if not prompt or not prompt.strip():
         raise ValueError("Prompt variable cannot be empty.")
@@ -68,7 +70,7 @@ def ask_claude(
                 "model": current_model,
                 "max_tokens": max_tokens,
                 "system": system_instruction,
-                "messages": [{"role": "user", "content": prompt}],
+                "messages": [*(history or []), {"role": "user", "content": prompt}],
                 "output_config": {"effort": effort},
             }
             if response_schema is not None:

@@ -84,15 +84,24 @@ def ask_gemini(
     temperature: float = 0.2,
     model: str | None = None,
     response_schema: Type[T] | None = None,
+    history: list[dict] | None = None,
 ) -> str | T:
     """
     Sends a dynamic prompt variable to Gemini with:
     - Automatic model fallback & timeout protection (GEMINI_MODEL pins one model, no fallback)
     - Optional Pydantic structured JSON output (response_schema)
     - File-based latency and token usage telemetry logging
+    - Optional `history`: earlier turns as [{"role": "user" | "assistant", "content": str}], sent before `prompt`
     """
     if not prompt or not prompt.strip():
         raise ValueError("Prompt variable cannot be empty.")
+
+    contents = prompt
+    if history:
+        contents = [
+            types.Content(role="model" if turn["role"] == "assistant" else "user", parts=[types.Part(text=turn["content"])])
+            for turn in history
+        ] + [types.Content(role="user", parts=[types.Part(text=prompt)])]
 
     # A pinned model (argument or GEMINI_MODEL) fails loudly instead of silently switching models
     pinned_model = model or os.getenv("GEMINI_MODEL")
@@ -115,7 +124,7 @@ def ask_gemini(
             try:
                 response = client.models.generate_content(
                     model=current_model,
-                    contents=prompt,
+                    contents=contents,
                     config=types.GenerateContentConfig(**config_kwargs),
                 )
                 elapsed_ms = (time.perf_counter() - start_time) * 1000

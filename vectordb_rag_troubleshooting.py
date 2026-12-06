@@ -3,7 +3,7 @@ import re
 from datetime import date
 
 from pydantic import BaseModel
-from helper.llm import ask_llm, print_llm, resolve_provider
+from helper.llm import ask_llm, resolve_provider
 from helper.reranker_helper import RERANK_FETCH_K, rerank_hits, reranker_enabled
 from helper.pinecone_vectordb_helper import (
     get_pinecone_namespace_count,
@@ -413,7 +413,9 @@ def format_internal_references(
 
 GUIDANCE_SYSTEM_INSTRUCTION = (
     "You are a Senior Database Reliability Engineer giving general guidance from your own knowledge. "
-    "You have no access to this organisation's tickets, runbooks or policies."
+    "You have no access to this organisation's tickets, runbooks or policies unless the user pastes one into "
+    "the conversation. When they do, treat it as one internal source that may be outdated, and say plainly "
+    "where it agrees or disagrees with your advice."
 )
 
 
@@ -429,12 +431,174 @@ def build_guidance_prompt(symptom: str) -> str:
     )
 
 
+# Follow-up conversation (E-003): after an answer, the incident stays open for questions and commands.
+SESSION_HELP = (
+    "Follow-up questions continue this incident. Commands:\n"
+    "  /sources          show Section 1 (the internal references) again\n"
+    "  /search <text>    run a new search, for example on a new error you found\n"
+    "  /compare <ID>     send one internal record (ticket or playbook ID) to the AI and compare it with its advice\n"
+    "  /summary          summarise this incident for a ticket or postmortem\n"
+    "  /new              start a new incident\n"
+    "  exit              quit"
+)
+# Messages kept in the conversation: the first exchange (symptom and first answer) plus the most recent turns
+MAX_HISTORY_MESSAGES = 12
+
+
+def build_compare_prompt(record: dict) -> str:
+    meta = record["metadata"]
+    record_id = meta.get("jira_ref") or meta.get("standard_id") or "N/A"
+    details = _meta_parts(meta, ("engine", "status", "owner", "last_updated"))
+    return (
+        f"Here is internal record {record_id}, exactly as stored:\n"
+        f"Title: {record['title']}\n"
+        + (f"{details}\n" if details else "")
+        + f"Text: {record['content']}\n\n"
+        "Compare it with the advice you gave in this conversation. Where do they agree, where do they differ, "
+        "and is anything in the record likely outdated for this incident? Be specific and brief."
+    )
+
+
+def build_summary_prompt(references: list[str]) -> str:
+    refs = "\n".join(f"- {r}" for r in references) or "- none"
+    return (
+        "Summarise this incident for a ticket or postmortem, using only what was said in this conversation. "
+        "Sections: Symptom, Findings so far, Actions suggested, Open questions. Keep it short.\n"
+        f"Internal references shown to the user (list them as references; only those sent with /compare were discussed):\n{refs}"
+    )
+
+
+class IncidentSession:
+    """One incident: the pinned internal references plus a conversation with the LLM.
+
+    `handle()` takes one line of user input and returns (action, output), where action is
+    "continue", "new" or "exit". It never calls input(), so it can be tested with a fake `ask`.
+    """
+
+    def __init__(
+        self,
+        symptom: str,
+        matched_standard: dict | None,
+        verified_jiras: list[dict],
+        engine: str | None,
+        vectordb_type: str = "docker",
+        llm_provider: str | None = None,
+        ask=None,
+        search=None,
+    ):
+        self.symptom = symptom
+        self.matched_standard = matched_standard
+        self.verified_jiras = verified_jiras
+        self.engine = engine
+        self.vectordb_type = vectordb_type
+        self.llm_provider = llm_provider
+        self.ask = ask or ask_llm
+        self.search = search or retrieve_and_gate
+        self.history: list[dict] = []
+
+    def start(self) -> str:
+        """Section 2: the first AI answer, from the symptom only."""
+        return self._chat(build_guidance_prompt(self.symptom))
+
+    def _trimmed_history(self) -> list[dict]:
+        if len(self.history) <= MAX_HISTORY_MESSAGES:
+            return self.history
+        return self.history[:2] + self.history[-(MAX_HISTORY_MESSAGES - 2):]
+
+    def _chat(self, message: str) -> str:
+        reply = self.ask(
+            prompt=message,
+            history=self._trimmed_history(),
+            system_instruction=GUIDANCE_SYSTEM_INSTRUCTION,
+            temperature=0.1,
+            provider=self.llm_provider,
+        )
+        self.history += [{"role": "user", "content": message}, {"role": "assistant", "content": reply}]
+        return reply
+
+    def _records(self) -> list[dict]:
+        return ([self.matched_standard] if self.matched_standard else []) + list(self.verified_jiras)
+
+    def _find(self, record_id: str) -> dict | None:
+        wanted = record_id.strip().upper()
+        for record in self._records():
+            meta = record["metadata"]
+            if wanted in (str(meta.get("jira_ref", "")).upper(), str(meta.get("standard_id", "")).upper()):
+                return record
+        return None
+
+    def sources(self) -> str:
+        return format_internal_references(self.matched_standard, self.verified_jiras, engine=self.engine)
+
+    def handle(self, line: str) -> tuple[str, str | None]:
+        text = line.strip()
+        if not text:
+            return "continue", None
+        if text.lower() in ("exit", "quit", "q"):
+            return "exit", None
+        if not text.startswith("/"):
+            return "continue", self._chat(text)
+
+        command, _, arg = text.partition(" ")
+        command, arg = command.lower(), arg.strip()
+        if command == "/new":
+            return "new", None
+        if command == "/help":
+            return "continue", SESSION_HELP
+        if command == "/sources":
+            return "continue", self.sources()
+        if command == "/search":
+            if not arg:
+                return "continue", "Usage: /search <text>"
+            runbook_hits, standard_hits, gate = self.search(arg, vectordb_type=self.vectordb_type, llm_provider=self.llm_provider)
+            if not gate.is_valid_db_issue:
+                return "continue", "That search looks off-topic, so the references were not changed."
+            self.matched_standard = next(
+                (h for h in standard_hits if h["metadata"].get("standard_id") == gate.relevant_standard_id), None
+            )
+            allowed = set(gate.relevant_jira_ids)
+            self.verified_jiras = [h for h in runbook_hits if h["metadata"].get("jira_ref") in allowed]
+            self.engine = detect_engine_family(arg) if engine_filter_enabled() else None
+            return "continue", f"References updated for: {arg}\n\n" + self.sources()
+        if command == "/compare":
+            record = self._find(arg) if arg else None
+            if record is None:
+                ids = ", ".join(
+                    r["metadata"].get("jira_ref") or r["metadata"].get("standard_id") for r in self._records()
+                ) or "none"
+                return "continue", f"'{arg}' is not one of this incident's references ({ids}). Use /sources to see them."
+            return "continue", self._chat(build_compare_prompt(record))
+        if command == "/summary":
+            refs = [
+                f"{r['metadata'].get('jira_ref') or r['metadata'].get('standard_id')}: {r['title']}" for r in self._records()
+            ]
+            return "continue", self._chat(build_summary_prompt(refs))
+        return "continue", f"Unknown command {command}.\n" + SESSION_HELP
+
+
+def run_session(session: IncidentSession) -> str:
+    """Reads follow-up lines until /new or exit. Returns "new" or "exit"."""
+    while True:
+        try:
+            line = input("\n[follow-up] > ")
+        except EOFError:
+            return "exit"
+        action, output = session.handle(line)
+        if output:
+            print("\n" + output)
+        if action in ("new", "exit"):
+            return action
+
+
 def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None = None) -> None:
     llm_provider = resolve_provider(llm_provider)
     print(f"--- Multi-Table Adaptive RAG Troubleshooting Assistant [{vectordb_type.upper()} | {llm_provider.upper()}] (Type exit to quit) ---")
 
     while True:
-        symptom = input("\nEnter the symptom of the database error: ").strip()
+        try:
+            symptom = input("\nEnter the symptom of the database error: ").strip()
+        except EOFError:
+            symptom = "exit"
         if not symptom or symptom.lower() in ("exit", "quit", "q"):
             print("Exiting RAG troubleshooting assistant.")
             break
@@ -456,12 +620,16 @@ def run_multi_table_rag(vectordb_type: str = "docker", llm_provider: str | None 
         engine = detect_engine_family(symptom) if engine_filter_enabled() else None
         print("\n" + format_internal_references(matched_standard, verified_jiras, engine=engine))
         print("\n=== SECTION 2: AI GUIDANCE (general model knowledge, NOT verified against internal sources) ===\n")
-        print_llm(
-            prompt=build_guidance_prompt(symptom),
-            system_instruction=GUIDANCE_SYSTEM_INSTRUCTION,
-            temperature=0.1,
-            provider=llm_provider,
+        session = IncidentSession(
+            symptom, matched_standard, verified_jiras, engine, vectordb_type=vectordb_type, llm_provider=llm_provider
         )
+        print(session.start())
+
+        print("\n=== SECTION 3: CONVERSATION ===")
+        print(SESSION_HELP)
+        if run_session(session) == "exit":
+            print("Exiting RAG troubleshooting assistant.")
+            break
 
         print("\n" + "-" * 65)
 
