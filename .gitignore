@@ -14,3 +14,4 @@ notes/
 
 # Local embedding cache (helper/gemini_helper.py)
 .cache/
+CLAUDE.local.md
