@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-05T23:58:51+00:00",
+  "timestamp": "2026-12-06T00:13:12+00:00",
   "db_target": "docker",
   "llm_provider": "claude",
   "llm_model": "claude fallback chain",
@@ -12,9 +12,9 @@
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 0.9286,
+    "standard_precision": 0.9333,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.5385,
+    "standard_attach_rate": 0.5769,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
     "standard_top1_rate": 0.8333
@@ -271,7 +271,7 @@
         "STD-BKP-04",
         "STD-NET-03"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-PERF-02",
       "acceptable_standards": [],
       "required_standards": [],
       "top_rerank_jira": null
@@ -543,7 +543,7 @@
         "STD-SEC-05",
         "STD-PERF-02"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -911,7 +911,7 @@
         "STD-NET-03",
         "STD-CONN-01"
       ],
-      "attached_standard": "STD-PERF-02",
+      "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
       "top_rerank_jira": null

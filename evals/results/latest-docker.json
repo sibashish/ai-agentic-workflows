@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-06T00:00:26+00:00",
+  "timestamp": "2026-12-06T00:12:11+00:00",
   "db_target": "docker",
   "llm_provider": "gemini",
   "llm_model": "gemini-3.5-flash-lite",
@@ -7,14 +7,14 @@
   "engine_filter": "on",
   "cases": 31,
   "metrics": {
-    "scope_accuracy": 0.9355,
+    "scope_accuracy": 1.0,
     "retrieval_recall": 1.0,
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
-    "standard_precision": 0.8182,
+    "standard_precision": 0.8095,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.9167,
+    "standard_attach_rate": 0.8077,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
     "standard_top1_rate": 0.8333
@@ -361,7 +361,7 @@
         "STD-BKP-04",
         "STD-CONN-01"
       ],
-      "attached_standard": "STD-CONN-01",
+      "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -620,7 +620,7 @@
       "id": "norun-k8s",
       "group": "no_runbook",
       "expect_valid": true,
-      "got_valid": false,
+      "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
         "DBRE-142",
@@ -911,7 +911,7 @@
         "STD-NET-03",
         "STD-CONN-01"
       ],
-      "attached_standard": "STD-PERF-02",
+      "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
       "top_rerank_jira": null
@@ -920,7 +920,7 @@
       "id": "hold-elastic",
       "group": "no_runbook",
       "expect_valid": true,
-      "got_valid": false,
+      "got_valid": true,
       "retrieved_jira": [
         "DBRE-118",
         "DBRE-142",
