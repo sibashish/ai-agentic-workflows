@@ -41,22 +41,24 @@ For the full step-by-step procedure, see [section 3](#3-running-the-eval-manuall
 
 The three `*_top1_rate` metrics measure ranking, which is what a reranker changes; the gate metrics measure decisions. On 2026-12-04 the bge-reranker-v2-m3 cross-encoder raised `jira_top1_rate` from 92.9% to 100% and cut `forbidden_top1_rate` from 50% to 16.7%, while gate metrics stayed within run-to-run variance (Claude 6/6, Gemini 5/6 with the same `scope_accuracy` failure). With `RERANKER=bge`, results go to a `-bge` file and are compared against the committed non-reranked baseline. Results and the reranker design are in [`rerankers-explained.md`](rerankers-explained.md).
 
-**Current Docker baselines (2026-12-06, 47 cases including 16 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini shows 2 runs (a third hit the free-tier daily quota); Claude is one run. The committed `evals/results/latest-docker.json` is the second Gemini run, `latest-docker-claude.json` the Claude run:
+**Current Docker baselines (2026-12-06, 47 cases including 16 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini shows 2 runs (a third hit the free-tier daily quota); Claude shows 3 runs. The committed `evals/results/latest-docker.json` is the second Gemini run, `latest-docker-claude.json` the third Claude run:
 
-| Metric | Threshold | Gemini flash-lite (2 runs) | Claude Haiku 5.5 | Held-out subset: Gemini / Claude |
+| Metric | Threshold | Gemini flash-lite (2 runs) | Claude Haiku 5.5 (3 runs) | Held-out subset: Gemini / Claude |
 | :--- | :--- | ---: | ---: | ---: |
-| Scope accuracy | ≥ 95% | 97.9%, 97.9% | 97.9% | 100% / 100% |
+| Scope accuracy | ≥ 95% | 97.9%, 97.9% | 97.9%, 100%, 100% | 100% / 100% |
 | Jira recall | ≥ 80% | 100% | 100% | 100% / 100% |
 | Wrong-engine ticket shown | ≤ 10% | 0% | 0% | 0% / 0% |
-| Standard precision | ≥ 80% | 84.4%, 87.1% | 95.8% | 75% / 90% |
+| Standard precision | ≥ 80% | 84.4%, 87.1% | 95.8%, 88.0%, 100% | 75% / 90–100% |
 | Standard recall | ≥ 70% | 100% | 100% | 100% / 100% |
-| Playbook attached (info) | | 82.0%, 79.5% | 61.5% | 85.7% / 71.4% |
-| Tests passed | | 6 / 6 in both runs | 6 / 6 | |
+| Playbook attached (info) | | 82.0%, 79.5% | 61.5%, 62.5%, 55.0% | 85.7% / 71.4% |
+| Tests passed | | 6 / 6 in both runs | 6 / 6 in all 3 runs | |
 
 - **Retrieval, the engine filter and the gate's ticket and scope decisions generalize:** on the 16 unseen held-out cases, both providers got scope and tickets 100% right.
 - **Playbooks are the weak spot.** On the held-out cases Gemini attached a wrong playbook in the same 3 cases in both runs: the performance playbook for an Oracle `ORA-01555` question (engine-specific playbook on another engine, still open as E-007b), the security playbook for a MySQL "host is blocked" connection error, and the performance playbook for a slow pgvector index build. Claude made only the last one, which may mean that label is too strict.
 - **Still open on the older cases:** Gemini rejects the Kubernetes question as off-topic in both runs (Claude did once too) and still attaches the performance playbook to MongoDB.
 - **History:** the E-006/E-007 gate prompt change and its 3-run A/B test are below, under "Gate prompt changes".
+- **The bge reranker no longer adds measurable value (E-012, Claude, 3 runs each).** With the engine filter on, ranking is already perfect without it (expected ticket first 100%, wrong-engine ticket first 0%), and gate metrics with the reranker (scope 100%, playbook precision 95.5–95.8%) sit inside the no-reranker spread. The filter now delivers the wins the reranker used to (see `docs/rerankers-explained.md`); the reranker still costs about 0.5 s per query and a 2 GB model. The Gemini side of this comparison is still to run.
+- **Pinecone matches Docker (E-011, Claude, 1 run on 47 cases):** every threshold passes, scope 100%, ticket recall 100%, playbook precision 95.5%. Pinecone on Gemini and Aurora on the 47-case set are still to run.
 - **Both providers vary between identical runs.** Expect 2–3 cases to move between runs; judge prompt changes on several runs, not one.
 
 **Previous baselines (2026-12-03, 25 cases, top-3 playbook retrieval).** Pinecone and Aurora results files are still these; Docker was re-run on the 31-case set above:

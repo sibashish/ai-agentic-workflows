@@ -1,6 +1,6 @@
 # Rerankers: what they are and how this repo uses one
 
-> **Status:** implemented (2026-12-04), off by default. With `RERANKER=bge`, a local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 4). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
+> **Status:** implemented (2026-12-04), off by default. **Update 2026-12-06:** with the engine filter on, it no longer improves ranking or gate results measurably (section 4), and a score cut-off was measured and not adopted (section 8). With `RERANKER=bge`, a local cross-encoder (`BAAI/bge-reranker-v2-m3`) reorders Jira runbook candidates before the `RelevanceCheck` gate. Playbooks are deliberately **not** reranked: both models tested ranked them worse than vector search (section 4). The older LLM reranker (`hybrid_rerank`) still exists as a search mode.
 
 ## 1. What is a reranker?
 
@@ -110,6 +110,20 @@ Vector similarity gave the pizza query 0.6767; the cross-encoder gives it 0.000.
 Gate decisions barely move. Claude fixed two cases (`norun-k8s`, `hold-cassandra`) and changed one, which is within the 2–3 cases Claude moves between identical runs, so it can't be credited to the reranker. Gemini kept the same failures (it rejects the Kubernetes and Elasticsearch questions and over-attaches the performance playbook); its one flip was a playbook, which the reranker doesn't touch. The reason: the gate already saw the right ticket in its top 3 every time and already discarded wrong-engine tickets (`forbidden_jira_rate` was 0% before). The reranker corrects the order the gate is shown, which the gate had been compensating for.
 
 **So what does it buy?** A correctly ordered candidate list (the first ticket is the right one in 14/14 cases, and a wrong-engine ticket leads in 1/6 traps instead of 3/6), a deterministic relevance score that a cheaper or smaller gate model could lean on, and a possible pre-gate filter once a score cut-off is validated. It is not a fix for the gate's own failures.
+
+### With the engine filter on (2026-12-06, 47 cases)
+
+The engine filter (E-005) now drops wrong-engine tickets before the reranker sees them, which was the reranker's main win. Claude Haiku 5.5, Docker, 3 runs per side:
+
+| | No reranker | bge-reranker-v2-m3 |
+| :--- | :--- | :--- |
+| Expected ticket ranked first | 100% every run | 100% every run |
+| Wrong-engine ticket ranked first | 0% every run | 0% every run |
+| Scope accuracy | 97.9%, 100%, 100% | 100%, 100%, 100% |
+| Playbook precision | 95.8%, 88.0%, 100% | 95.5%, 95.8%, 95.5% |
+| Time per 47-case run | ~92 s | ~115 s |
+
+Ranking is already perfect without the reranker, and the gate metrics with it fall inside the no-reranker spread. It stays available (`--reranker bge`) but is not worth turning on for this data; a larger corpus, where same-engine candidates compete, could change that. The Gemini side is still to run.
 
 ## 5. Implementation
 
@@ -238,7 +252,7 @@ A reranker is one tool among several. They fix different failures:
 | :--- | :--- | :--- | :--- |
 | **Hybrid search** (vector + keyword) | Misses when meaning or exact terms matter alone | Low | Yes (`hybrid`, `alpha` blend) |
 | **Reranker** (cross-encoder or LLM) | Right item retrieved but ranked too low | Low (cross-encoder) to medium (LLM) | Yes: cross-encoder for runbooks (`RERANKER=bge`); LLM mode `hybrid_rerank` |
-| **Score threshold** | Obvious junk | Free | No. Cosine similarity can't do it (pizza 0.6767 vs real matches 0.77–0.82); cross-encoder scores look usable but need held-out validation |
+| **Score threshold** | Obvious junk | Free | **Measured, not adopted** (E-008, 2026-12-06; details below the table). Cosine similarity can't do it (pizza 0.6767 vs real matches 0.77–0.82). A cross-encoder cut-off of 0.02 keeps every answerable case but catches only 22 of 26 no-answer cases, with a thin margin |
 | **Relevance gate** (LLM + typed output) | Off-topic queries, loosely related tickets and playbooks, wrong playbook | One LLM call | **Yes** (`RelevanceCheck`), the core guardrail |
 | **Metadata filter** (e.g. `engine=mysql`) | Wrong-engine results that look textually similar | Free, needs clean metadata | **Yes** (2026-12-05): tickets for another engine are dropped before reranking; wrong-engine tickets in the top 3 went from 6/6 trap cases to 0/6 |
 | **Citations restricted to retrieved IDs** | The model inventing tickets or links | Free | Yes: the answer cites only gate-approved IDs and URLs |
@@ -247,11 +261,22 @@ A reranker is one tool among several. They fix different failures:
 | **Golden-set evals with baselines** | You can't tell if any change helped | Free to run, costs labelling effort | Yes (47 cases, 16 held out, ranking metrics) |
 | **Fine-tuned embeddings** | Domain jargon the general model handles poorly | High (needs labelled pairs) | No |
 
+**Cross-encoder score cut-off (E-008, measured 2026-12-06, not adopted).** For every golden case, ticket candidates were retrieved as the app does with `--reranker bge` (engine filter, then the cross-encoder) and the top score recorded; no LLM was involved. A threshold was chosen on the ordinary cases and checked on the 16 held-out ones:
+
+| Cut-off 0.02 | Ordinary cases | Held-out cases |
+| :--- | :--- | :--- |
+| Answerable cases kept | 14 of 14 | 7 of 7 |
+| "Nothing relevant" correctly flagged | 15 of 17 | 7 of 9 |
+
+- The margin is thin: the lowest-scoring correct answer (`para-142`, "too many clients") scores 0.026, and a wrong no-runbook candidate scores 0.012. A differently worded real question could fall below the cut-off and silently lose its ticket.
+- Same-engine near misses score high: a MySQL deadlock question scores 0.69 against the MySQL lock-wait ticket, and a PostgreSQL lock-wait question 0.18 against the connection-pool ticket.
+- The gate already makes this decision: `no_runbook_clean_rate` is 100% and wrong-engine tickets shown are 0% in every run. A cut-off would add the risk of dropping right answers to save a decision the gate makes anyway. The score could later be shown as a low-confidence hint instead.
+
 **How they stack.** Retrieval gets the right items into the pool (hybrid search, metadata filters), reranking orders the pool, the gate decides what is allowed in, citation limits keep the answer grounded, and evals tell you whether any of it worked.
 
 ## 9. Next steps
 
-1. Repeat the gate eval 2–3 times per side to separate the reranker's effect from run-to-run variance.
-2. Test a cross-encoder score cut-off for tickets on **new** held-out cases before using it.
-3. ~~Add the engine metadata filter~~ (done 2026-12-05). Re-measure the reranker with the filter on: with wrong-engine tickets gone, its remaining job is ordering same-engine candidates.
+1. ~~Repeat the gate eval 2–3 times per side~~ (Claude done 2026-12-06: no measurable gain with the engine filter on). Run the Gemini side.
+2. ~~Test a score cut-off on new held-out cases~~ (done 2026-12-06: not adopted, see section 8).
+3. ~~Add the engine metadata filter~~ (done 2026-12-05).
 4. Revisit playbook reranking only if the playbook texts are rewritten as question-style passages, or with a different model.
