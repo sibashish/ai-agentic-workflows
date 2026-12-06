@@ -152,3 +152,64 @@ def test_staleness_warnings():
     ]
     assert staleness_warnings({"last_updated": "2023-04-02"}, today) == ["last updated 3 years ago (2023-04-02)"]
     assert staleness_warnings({"last_updated": "2026-01-01"}, today) == []
+
+
+# --- E-009: allowlisted web search for Section 2 ---
+from types import SimpleNamespace  # noqa: E402
+
+from helper.claude_helper import _web_search_result  # noqa: E402
+from vectordb_rag_troubleshooting import redact, web_search_domains  # noqa: E402
+
+
+def test_redact_removes_hosts_addresses_and_secrets():
+    text = (
+        "FATAL on prod-db-1.cluster-abc123.us-east-1.rds.amazonaws.com (10.0.12.7:5432) for app@corp.com, "
+        "password=hunter2, key AKIAABCDEFGHIJKLMNOP in account 123456789012, role arn:aws:iam::123456789012:role/App"
+    )
+    clean, count = redact(text)
+    for secret in ("prod-db-1", "10.0.12.7", "app@corp.com", "hunter2", "AKIAABCDEFGHIJKLMNOP", "123456789012"):
+        assert secret not in clean
+    assert "FATAL" in clean and count >= 6
+
+
+def test_redact_leaves_ordinary_error_text_alone():
+    text = "ERROR 1205 (HY000): Lock wait timeout exceeded; try restarting transaction"
+    assert redact(text) == (text, 0)
+
+
+def test_web_search_result_collects_unique_sources_and_errors():
+    cite = SimpleNamespace(type="web_search_result_location", url="https://dev.mysql.com/doc/x", title="MySQL docs")
+    blocks = [
+        SimpleNamespace(type="text", text="Check ", citations=None),
+        SimpleNamespace(type="text", text="innodb_lock_wait_timeout.", citations=[cite, cite]),
+        SimpleNamespace(type="web_search_tool_result", content=SimpleNamespace(error_code="max_uses_exceeded")),
+        SimpleNamespace(type="web_search_tool_result", content=[]),
+    ]
+    result = _web_search_result(blocks)
+    assert result["text"] == "Check innodb_lock_wait_timeout."
+    assert result["sources"] == [{"url": "https://dev.mysql.com/doc/x", "title": "MySQL docs"}]
+    assert result["errors"] == ["max_uses_exceeded"]
+
+
+def test_start_with_web_search_redacts_and_lists_sources(monkeypatch):
+    monkeypatch.delenv("WEB_SEARCH_DOMAINS", raising=False)
+    calls = []
+
+    def fake_web(prompt, system_instruction, allowed_domains):
+        calls.append({"prompt": prompt, "system": system_instruction, "domains": allowed_domains})
+        return {"text": "Use SHOW ENGINE INNODB STATUS.", "sources": [{"url": "https://dev.mysql.com/a", "title": "A"}], "errors": []}
+
+    session, llm = make_session(symptom="ERROR 1205 on db1.prod.corp.com", web_ask=fake_web, use_web_search=True)
+    answer = session.start()
+    assert "db1.prod.corp.com" not in calls[0]["prompt"]
+    assert "untrusted" in calls[0]["system"]
+    assert calls[0]["domains"] == web_search_domains()
+    assert "https://dev.mysql.com/a" in answer and "redacted" in answer
+    assert llm.calls == []  # the plain LLM path is not used for the first answer
+    session.handle("and then?")  # follow-ups go through the normal conversation, with the web answer in history
+    assert llm.calls[0]["history"][1]["content"] == answer
+
+
+def test_web_search_domains_override(monkeypatch):
+    monkeypatch.setenv("WEB_SEARCH_DOMAINS", "postgresql.org, dev.mysql.com")
+    assert web_search_domains() == ["postgresql.org", "dev.mysql.com"]

@@ -110,6 +110,89 @@ def ask_claude(
             time.sleep(1)
 
 
+def _web_search_result(blocks: list) -> dict:
+    """Joins the text blocks and collects unique cited sources and search errors from a web search response."""
+    text, sources, errors, seen = [], [], [], set()
+    for block in blocks:
+        if block.type == "text":
+            text.append(block.text)
+            for citation in getattr(block, "citations", None) or []:
+                if citation.type == "web_search_result_location" and citation.url not in seen:
+                    seen.add(citation.url)
+                    sources.append({"url": citation.url, "title": citation.title})
+        elif block.type == "web_search_tool_result" and not isinstance(block.content, list):
+            # Search errors arrive inside a 200 response as one error object instead of a result list
+            errors.append(block.content.error_code)
+    return {"text": "".join(text), "sources": sources, "errors": errors}
+
+
+def ask_claude_web_search(
+    prompt: str,
+    system_instruction: str = DEFAULT_SYSTEM_ROLE,
+    allowed_domains: list[str] | None = None,
+    max_uses: int = 3,
+    model: str | None = None,
+    effort: str = DEFAULT_EFFORT,
+    max_tokens: int = 16000,
+    max_continuations: int = 3,
+) -> dict:
+    """
+    One Claude turn with the basic web search server tool (web_search_20250305: Claude calls search
+    directly, no dynamic filtering). Returns {"text", "sources": [{"url", "title"}], "errors"}.
+
+    Searches cost $10 per 1,000 on top of tokens, so `max_uses` caps them per turn. A paused long
+    turn (stop_reason "pause_turn") is continued by sending the paused assistant message back.
+    """
+    if not prompt or not prompt.strip():
+        raise ValueError("Prompt variable cannot be empty.")
+    tool = {"type": "web_search_20250305", "name": "web_search", "max_uses": max_uses}
+    if allowed_domains:
+        tool["allowed_domains"] = list(allowed_domains)
+
+    models_to_try = [model] if model else DEFAULT_CLAUDE_MODELS
+    for idx, current_model in enumerate(models_to_try):
+        start_time = time.perf_counter()
+        try:
+            messages = [{"role": "user", "content": prompt}]
+            blocks = []
+            for _ in range(max_continuations + 1):
+                response = _get_client().messages.create(
+                    model=current_model,
+                    max_tokens=max_tokens,
+                    system=system_instruction,
+                    messages=messages,
+                    tools=[tool],
+                    output_config={"effort": effort},
+                )
+                server_use = getattr(response.usage, "server_tool_use", None)
+                logger.info(
+                    f"model={current_model} | web_search_requests={getattr(server_use, 'web_search_requests', 0)} | "
+                    f"tokens_in={response.usage.input_tokens} | tokens_out={response.usage.output_tokens} | "
+                    f"stop={response.stop_reason}"
+                )
+                if response.stop_reason == "refusal":
+                    raise ClaudeResponseError("refusal")
+                if response.stop_reason == "max_tokens":
+                    raise ClaudeResponseError(f"output truncated at max_tokens={max_tokens}")
+                blocks.extend(response.content)
+                if response.stop_reason != "pause_turn":
+                    break
+                messages = messages + [{"role": "assistant", "content": response.content}]
+            elapsed_ms = (time.perf_counter() - start_time) * 1000
+            logger.info(f"model={current_model} | web search turn latency={elapsed_ms:.0f}ms")
+            return _web_search_result(blocks)
+
+        except Exception as e:
+            elapsed_ms = (time.perf_counter() - start_time) * 1000
+            if idx == len(models_to_try) - 1:
+                logger.error(f"All fallback models failed for web search. Last error on {current_model}: {e}")
+                raise
+            logger.warning(
+                f"model={current_model} web search failed after {elapsed_ms:.0f}ms "
+                f"({type(e).__name__}). Falling back to {models_to_try[idx + 1]}..."
+            )
+            time.sleep(1)
+
 def print_claude(
     prompt: str,
     system_instruction: str = DEFAULT_SYSTEM_ROLE,

@@ -83,6 +83,7 @@ flowchart TD
    | `exit` | Quit |
 
    Internal records reach the AI only through `/compare`, so Section 2 stays independent unless you ask.
+5. **Optional web search for Section 2** (`--llm-provider claude --web-search`, off by default): the AI may search an allowlist of documentation sites (PostgreSQL, MySQL, MariaDB, AWS, Google Cloud, Microsoft, Percona docs and DBA Stack Exchange; override with `WEB_SEARCH_DOMAINS`) and lists the URLs it cited. Hostnames, IPs, emails, account IDs, ARNs, keys and passwords are redacted from the symptom before any search, web content is treated as untrusted, and searches are capped at 3 per answer ($10 per 1,000 searches on top of tokens). Claude only: Gemini's search grounding can't be limited to an allowlist.
 
 When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
 
