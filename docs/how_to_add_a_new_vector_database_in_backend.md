@@ -177,8 +177,10 @@ Update `vectordb_rag_troubleshooting.py` in four small places so the core RAG lo
        )
    ```
 
-3. **Handle Backend-Specific Indexing Behavior (`ensure_tables_ready`) & Pre-Flight Health Checks (`verify_target_available`):**
-   * **Eventual Consistency Pause:** In `ensure_tables_ready(vectordb_type)`, pause 3 seconds after initial bulk seeding on Pinecone (`time.sleep(3)`) so newly upserted vectors are immediately searchable on the first query.
+3. **Handle Backend-Specific Seeding Behavior (`seed.py`) & Pre-Flight Health Checks (`verify_target_available`):**
+   * **Clearing a store:** add a branch to `clear_store()` in `seed.py` (Postgres drops the table, Pinecone clears the namespace) so `seed.py --reset` works on the new backend.
+   * **Eventual Consistency:** if writes are eventually consistent, wait after seeding until the store reports every record, as `wait_for_pinecone_count()` does for Pinecone.
+   * **Metadata types:** check what metadata the backend accepts; `tests/test_seed_data.py` already checks the seed records fit Pinecone's (scalars and lists of strings).
    * **Pre-Flight Check:** In `verify_target_available(vectordb_type)`, verify `PINECONE_API_KEY` and call `list_pinecone_indexes()` before entering the interactive prompt loop so missing credentials fail fast with a clear message.
 
 4. **Register the New CLI Choice in `argparse` (`--db-target`):**
@@ -198,7 +200,7 @@ parser.add_argument(
 python vectordb_rag_troubleshooting.py --db-target pinecone
 ```
 
-	• Populate both namespaces (yes) on first run.
+	• Seed both stores first: `python seed.py --db-target pinecone`, then `python seed.py --db-target pinecone --check` should report both as current.
 	• Verify specific Jira retrieval (table tabular_instance5463 doesn't exist $\rightarrow$ STD-BKP-04 + DBRE-184).
 	• Verify zero false-positive Jiras on broad symptoms (unable to establish network connection $\rightarrow$ STD-CONN-01 only).
 	• Verify out-of-domain guardrail rejection (What is the best recipe for chicken biryani?).

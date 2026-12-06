@@ -18,10 +18,11 @@ Retrieval latency for the three backends is measured in the separate `ai-benchma
    * Parses `--llm-provider`, defaulting to `$LLM_PROVIDER`, then `gemini`. It selects the LLM for the gate (step 6) and synthesis (step 7) only.
    * Verifies the backend is reachable: Pinecone by listing indexes; PostgreSQL by running `SELECT 1` with `connect_timeout=5`.
    * Prints a remediation command if local Docker is stopped, Aurora is paused or unreachable, `PINECONE_API_KEY` is missing, or AWS STS credentials have expired.
-2. **Idempotent Store & Index Setup (`ensure_tables_ready`):** Initializes two collections through the backend dispatchers: `dba_runbooks` (10 multi-engine Jira scenarios) and `dba_architecture_standards` (5 domain playbooks).
+2. **Store Setup and Seeding (`seed.py`, checked by `ensure_tables_ready`):** `seed.py --db-target <target>` initializes two collections through the backend dispatchers and loads them from `seed_data.py`: `dba_runbooks` (22 Jira-style tickets) and `dba_architecture_standards` (8 Confluence-style playbooks). At start-up the assistant only checks them: it stops on an empty store and warns on a stale one.
    * **PostgreSQL:** creates the `vector` extension, `VECTOR(768)` tables, **HNSW** cosine indexes and **GIN** full-text indexes.
    * **Pinecone:** creates a 768-dimension cosine Serverless index if missing. Each table name becomes a **namespace**.
-   * Seeding happens only when a collection is empty. The runbooks are seeded after asking the user; the standards are seeded automatically. On Pinecone the code then waits 3 seconds, because writes are eventually consistent.
+   * Seeding is non-interactive. Without flags `seed.py` fills only empty collections; `--reset` drops and reloads both; `--check` only reports. Every record carries `SEED_FINGERPRINT` (a hash of the seed data), so a collection with older data is reported as stale, and the evals refuse to run on it. On Pinecone, `seed.py` waits until the namespace reports every record, because writes are eventually consistent.
+   * Tickets embed `KEY: summary` + description + root cause + resolution; playbooks embed `ID: title` + overview + how to diagnose + implementation. Comments and pre/post-implementation steps stay in metadata and are printed in Section 1.
 3. **Combined Title + Content Vectorization (`store_vector_object` / `store_pinecone_object`):**
    * Concatenates `f"{title}\n{content}"` before calling `gemini-embedding-001` (768 dimensions), so the embedding captures both error signatures in Jira subjects and root-cause details in runbook bodies.
    * Pinecone records use `jira_ref` / `standard_id` as their ID and are **upserted**. PostgreSQL rows are **inserted** with a `SERIAL` primary key.
@@ -67,7 +68,7 @@ Retrieval latency for the three backends is measured in the separate `ai-benchma
 
 ## 3. Populating Both Collections in Production (Proposed Design)
 
-> **Status:** not implemented in this repo. Today both collections are seeded from `SAMPLE_RUNBOOKS` / `SAMPLE_STANDARDS` when empty. This section describes how a production deployment would keep them in sync with the authoritative systems of record.
+> **Status:** not implemented in this repo. Today both collections are seeded by `seed.py` from the hand-written records in `seed_data.py`. This section describes how a production deployment would keep them in sync with the authoritative systems of record.
 
 ### A. Continuous Jira Ingestion (`dba_runbooks`)
 * **Event-Driven Webhook + Scheduled Delta Sync:** Two ways to pick up changes:

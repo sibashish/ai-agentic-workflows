@@ -101,6 +101,8 @@ def print_comparison(results_path: Path, rev: str = "HEAD", baseline_path: Path 
     print(f"\n=== Baseline comparison {title} — this run vs {source} ===")
     if baseline is not None and baseline.get("llm_model") != run.get("llm_model"):
         print(f"  Note: baseline model {baseline.get('llm_model', 'unrecorded')} vs this run {run.get('llm_model', 'unrecorded')}; differences may be the model, not your change.")
+    if baseline is not None and baseline.get("seed_fingerprint") != run.get("seed_fingerprint"):
+        print(f"  Note: baseline seed data {baseline.get('seed_fingerprint', 'unrecorded')} vs this run {run.get('seed_fingerprint', 'unrecorded')}; retrieval ran over different records.")
     if baseline is not None and baseline.get("reranker", "off") != run.get("reranker", "off"):
         print(f"  Reranker: baseline {baseline.get('reranker', 'off')} vs this run {run.get('reranker', 'off')}")
     if baseline is None:

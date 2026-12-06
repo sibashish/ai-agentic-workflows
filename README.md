@@ -85,7 +85,7 @@ flowchart TD
    Internal records reach the AI only through `/compare`, so Section 2 stays independent unless you ask.
 5. **Optional web search for Section 2** (`--llm-provider claude --web-search`, off by default): the AI may search an allowlist of documentation sites (PostgreSQL, MySQL, MariaDB, AWS, Google Cloud, Microsoft, Percona docs and DBA Stack Exchange; override with `WEB_SEARCH_DOMAINS`) and lists the URLs it cited. Hostnames, IPs, emails, account IDs, ARNs, keys and passwords are redacted from the symptom before any search, web content is treated as untrusted, and searches are capped at 3 per answer ($10 per 1,000 searches on top of tokens). Claude only: Gemini's search grounding can't be limited to an allowlist.
 
-When a collection is empty, `ensure_tables_ready()` seeds it: `SAMPLE_RUNBOOKS` (10 Jira runbooks, after asking you) and `SAMPLE_STANDARDS` (5 playbooks, automatically). Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
+The stores are filled by `seed.py`, not by the assistant (see [Seeding the stores](#seeding-the-stores-seedpy)). At start-up, `ensure_tables_ready()` stops if a store is empty and warns if it holds older seed data. Before anything runs, `verify_target_available()` checks the chosen backend and prints a specific fix if it is down (container not running, Aurora cluster stopped, expired STS credentials, missing API key).
 
 ### Helper Modules (`helper/`)
 * **`llm.py`**: `ask_llm()` / `print_llm()` route the gate and synthesis to Gemini or Claude. The provider comes from the `provider` argument, then `LLM_PROVIDER`, then defaults to `gemini`. Same adapter idea as the vector-backend dispatchers.
@@ -135,7 +135,7 @@ These latencies include one Gemini embedding call per search and no connection p
 
 ## Gate Evals (`evals/`)
 
-`evals/test_triage_gate.py` runs 47 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts, plus 16 held-out `hold2-*` cases (added 2026-12-06) that are never used to tune the prompt. The eval prints their metrics separately. The 6 earlier `hold-*` cases are retired as held-out because they informed the E-006/E-007 prompt; they stay in the set as ordinary cases. See the [evals guide](docs/llm-evals-guide.md) for details.
+`evals/test_triage_gate.py` runs 61 golden cases from `evals/triage_golden.json` through retrieval and the `RelevanceCheck` gate and checks aggregate thresholds. The cases cover paraphrases, the benchmark queries, MySQL-vs-PostgreSQL traps, engines with no runbook, and off-topic prompts, plus 16 held-out `hold2-*` cases (added 2026-12-06) that are never used to tune the prompt and 14 `seed-*` cases for the richer seed data (E-020). The stores must be seeded with the current `seed_data.py` first (`python seed.py --db-target <target> --reset`); the eval refuses to run otherwise. The eval prints their metrics separately. The 6 earlier `hold-*` cases are retired as held-out because they informed the E-006/E-007 prompt; they stay in the set as ordinary cases. See the [evals guide](docs/llm-evals-guide.md) for details.
 
 ```bash
 pytest                                       # unit tests only, ~1 s, no API calls
@@ -208,6 +208,8 @@ Details, the full metric list and step-by-step run instructions are in [`docs/ll
 ```text
 ai-agentic-workflows/
 ├── vectordb_rag_troubleshooting.py   # Multi-table guardrailed RAG agent + backend dispatchers (--db-target)
+├── seed.py                           # Non-interactive seeding per backend (--reset, --check)
+├── seed_data.py                      # 22 Jira-style tickets + 8 Confluence-style playbooks, and their fingerprint
 ├── pinecone_operations_demo.py       # 7-step Pinecone CRUD lifecycle demo on a temporary sandbox index
 ├── vectordb_semantic_search.py       # pgvector seeding + interactive semantic error lookup
 ├── two_step_workflows.py             # Multi-step prompt chaining with Pydantic schemas
@@ -218,7 +220,7 @@ ai-agentic-workflows/
 │   ├── reranker_helper.py               # Optional bge cross-encoder reranker for Jira candidates
 │   ├── vector_database_helper_gemini.py # pgvector (Docker/Aurora) setup, CRUD & 4-mode search
 │   └── pinecone_vectordb_helper.py      # Pinecone Serverless adapter, lifecycle & CRUD
-├── tests/                            # Fast unit tests (fake LLM): follow-up session, engine filter, staleness
+├── tests/                            # Fast unit tests (fake LLM): follow-up session, engine filter, staleness, seed data
 ├── evals/                            # Golden-set gate eval (triage_golden.json, test_triage_gate.py, compare_baseline.py, results/)
 ├── pytest.ini                        # Adds repo root to the import path; runs tests/ and evals/
 ├── docker-compose.yml                # postgres-pgvector (pg17) + dbre-toolbox (profile: tools)
@@ -252,12 +254,15 @@ cp .env.example .env   # set GEMINI_API_KEY, POSTGRES_PASSWORD, and (optionally)
 ```bash
 # Local Docker pgvector (default)
 docker compose up -d postgres-pgvector
+python seed.py --db-target docker                 # once per backend, and with --reset after editing seed_data.py
 python vectordb_rag_troubleshooting.py --db-target docker
 
 # AWS Aurora (requires AURORA_DB_HOST, AURORA_SECRET_ARN and valid AWS credentials)
+python seed.py --db-target aurora
 python vectordb_rag_troubleshooting.py --db-target aurora
 
 # Pinecone Serverless (requires PINECONE_API_KEY)
+python seed.py --db-target pinecone
 python vectordb_rag_troubleshooting.py --db-target pinecone
 ```
 You can also set the target with the `DB_TARGET` env var instead of `--db-target`.
@@ -296,26 +301,34 @@ tail -f gemini_telemetry.log        # LLM/embedding telemetry (kept off stdout)
 | `PINECONE_API_KEY`, `PINECONE_INDEX_NAME`, `PINECONE_CLOUD`, `PINECONE_REGION` | `pinecone` target |
 | `DB_TARGET`, `DB_CONNECT_TIMEOUT` | Default backend; Postgres connect timeout (5s) |
 
-## Refreshing `dba_architecture_standards`
+## Seeding the stores (`seed.py`)
 
-Seeding is idempotent: it only happens when the collection is empty. After you edit `SAMPLE_STANDARDS`, drop the collection so the next run re-embeds it:
+`seed_data.py` holds the sample data, written like real Jira tickets and Confluence pages but invented for the demo (links use the reserved `.example` domain):
+
+- **22 tickets** (`TICKETS`): key, summary, description, root cause, resolution, comments, status and resolution status, engine, severity, created and updated dates, components.
+- **8 playbooks** (`PLAYBOOKS`): overview, how to diagnose, pre-implementation, implementation, post-implementation, escalation, owner, last updated, and `engines` for engine-specific ones. Connectivity, performance, network, backup and security, plus storage and capacity, schema changes and version upgrades.
+
+Only `content` is embedded and shown to the gate: `KEY: summary` with description, root cause and resolution for tickets; `ID: title` with overview, how to diagnose and implementation for playbooks. Comments and the pre/post-implementation steps are kept in metadata and printed in Section 1.
+
 ```bash
-# Docker / Aurora
-docker exec -it consensus_pgvector psql -U dba_admin -d consensus_db -c "DROP TABLE IF EXISTS dba_architecture_standards;"
+python seed.py --db-target docker             # seed empty stores; report stale ones (exit 1)
+python seed.py --db-target docker --reset     # drop both stores and seed them again (after editing seed_data.py)
+python seed.py --db-target docker --check     # report only: empty / stale / current
 ```
-For Pinecone, clear the namespace with `drop_pinecone_namespace("dba_architecture_standards")`.
 
-To ingest an individual Confluence page:
+Every record carries the data's fingerprint (`SEED_FINGERPRINT`, a hash of all records). A store is **stale** when its record count or fingerprint differs from `seed_data.py`. The assistant warns about a stale store, and the evals refuse to run on one, so results always match the data you're reading. Re-embedding costs one Gemini embedding call per changed record; unchanged text comes from the embedding cache.
+
+To add your own record by hand, call the dispatcher directly (the store then reports stale until you add it to `seed_data.py` and re-seed):
 ```python
-from helper.vector_database_helper_gemini import store_vector_object
+from vectordb_rag_troubleshooting import STANDARDS_TABLE, store_record
 
-store_vector_object(
+store_record(
     title="Aurora PostgreSQL Logical Replication Cutover Guide",
-    content="Verify wal_level=logical, monitor pg_stat_replication lag, and validate sequence sync before cutover.",
-    category="Backup and Recovery",
-    metadata={"standard_id": "STD-BKP-06", "owner": "Core DBRE", "confluence_url": "https://internal.corp"},
-    table_name="dba_architecture_standards",
-    db_target="docker",  # or "aurora"
+    content="STD-REPL-09: Aurora PostgreSQL Logical Replication Cutover Guide\nOverview: Verify wal_level=logical, monitor pg_stat_replication lag, and validate sequence sync before cutover.",
+    category="Replication",
+    metadata={"standard_id": "STD-REPL-09", "owner": "Core DBRE", "confluence_url": "https://confluence.internal.example/display/DBRE/STD-REPL-09"},
+    table_name=STANDARDS_TABLE,
+    vectordb_type="docker",  # or "aurora" / "pinecone"
 )
 ```
 

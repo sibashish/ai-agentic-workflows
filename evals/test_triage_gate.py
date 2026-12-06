@@ -21,6 +21,8 @@ import pytest
 from evals.compare_baseline import print_comparison
 from helper.llm import resolve_provider
 from helper.reranker_helper import reranker_enabled, reranker_label
+from seed import seed_status
+from seed_data import SEED_FINGERPRINT
 from vectordb_rag_troubleshooting import engine_filter_enabled, retrieve_and_gate
 
 EVAL_DIR = Path(__file__).parent
@@ -108,6 +110,10 @@ def compute_metrics(rows: list[dict]) -> dict:
 
 @pytest.fixture(scope="module")
 def eval_run() -> dict:
+    # Scores only mean something against the current seed data, so refuse to run on an empty or older store
+    status = seed_status(DB_TARGET)
+    if set(status.values()) != {"current"}:
+        pytest.fail(f"Stores not seeded with the current seed data ({status}). Run: python seed.py --db-target {DB_TARGET} --reset")
     cases = json.loads(GOLDEN_FILE.read_text())
     rows = []
     for case in cases:
@@ -151,6 +157,7 @@ def eval_run() -> dict:
         "llm_model": LLM_MODEL,
         "reranker": RERANKER,
         "engine_filter": "on" if engine_filter_enabled() else "off",
+        "seed_fingerprint": SEED_FINGERPRINT,
         "cases": len(rows),
         "metrics": metrics,
         "holdout_cases": len(holdout_rows),

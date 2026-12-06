@@ -9,7 +9,7 @@ How the gate eval in `evals/` works, what it found, and how to run it. It covers
 | Piece | Location |
 | :--- | :--- |
 | System under test | `retrieve_and_gate()` in `vectordb_rag_troubleshooting.py` |
-| Golden set (47 cases in 5 groups, including 16 held-out `hold2-*` cases never used for tuning; the earlier `hold-*` cases are retired as held-out) | `evals/triage_golden.json` |
+| Golden set (61 cases in 5 groups: 47 earlier cases, including 16 held-out `hold2-*` cases never used for tuning, plus 14 `seed-*` cases for the E-020 seed data; the earlier `hold-*` cases are retired as held-out) | `evals/triage_golden.json` |
 | Runner, scorers, thresholds | `evals/test_triage_gate.py` |
 | Baseline comparison (printed after each run) | `evals/compare_baseline.py` |
 | Results | `evals/results/latest-<target>.json` (Gemini), `latest-<target>-claude.json` (Claude); `-bge` suffix with `RERANKER=bge` |
@@ -178,6 +178,25 @@ Two limits stay documented: a symptom that names no engine (for example "the dat
 
 Results (one run each, 47 cases): Claude on Docker 100% on every gated metric (held-out playbook precision 100%); Claude on Pinecone 100% playbook precision, scope 97.9% (`norun-k8s` rejected as off-topic, a known Claude flip on a query with no engine). Gemini, where the problem was, is still to be measured (free-tier quota).
 
+### Richer seed data and `seed.py` (E-020, 2026-12-06)
+
+The sample data moved out of the assistant into `seed_data.py` and is loaded by `seed.py`. It grew from 10 tickets and 5 playbooks to **22 tickets and 8 playbooks**, written like real Jira tickets (description, root cause, resolution, comments, status) and Confluence pages (overview, how to diagnose, pre-implementation, implementation, post-implementation). The 10 original tickets and 5 playbooks keep their original text as the resolution and overview, so the change adds detail without changing what they say.
+
+**How the data was written, to keep the evals honest:**
+- New tickets only cover topics that no existing case tests. Many cases deliberately ask about something with *no* runbook (MySQL `DELETE` without `WHERE`, `ERROR 1040`, `ERROR 1146`, MySQL deadlocks, "Host is blocked", MongoDB, Redis, Oracle); a new ticket on those topics would have removed their purpose.
+- No seed text reuses wording from a held-out query. A first draft did (for example "PKIX path building error" and the "invoices" table), and was reworded before any run.
+- All labels were set from the playbook and ticket texts **before** the first run.
+
+**Label changes:** the three new playbooks (storage and capacity STD-CAP-06, schema changes STD-CHG-07, version upgrades STD-UPG-08) explicitly cover some existing symptoms, so they were added as acceptable playbooks: `para-205` (pg_wal filling the disk, CAP-06; this was a documented limit), `para-184` and `xeng-1146` (missing table after a migration, CHG-07). Three held-out cases changed for the same stated reason and carry a `label_change` note: `hold2-hnsw` (disk filling, CAP-06), `hold2-relation` (missing table after a migration, CHG-07) and `hold2-restore-pg` (failed migration, CHG-07). `para-205` also forbids the new MySQL binlog ticket DBRE-267.
+
+**New cases:** 14 `seed-*` cases, one per new ticket plus two MySQL-vs-PostgreSQL traps (an `ALTER TABLE` blocking queries on MySQL must not show the PostgreSQL rewrite ticket; a MySQL implicit-cast scan has no MySQL ticket and must not show the PostgreSQL one). They are not held out, because they were written together with the data.
+
+**Seed fingerprint:** every record carries `SEED_FINGERPRINT`, the evals refuse to run on a store that is empty or holds other seed data, and the results file records the fingerprint. This is the check that was missing when Aurora turned out to hold records seeded before E-004.
+
+**Results, Claude on Docker (61 cases, one run):** every threshold passes; scope, ticket recall and wrong-ticket rate are perfect; playbook precision 97.6% (one miss: the network playbook for a MongoDB replica-set election problem, `norun-mongo`); held-out cases 100% on every metric. All 14 new cases show the expected ticket. The new playbooks are now attached where they apply, including `para-205` (pg_wal), which no playbook covered before. One realistic side effect: for `ERROR 1205 Lock wait timeout` (`bench-q2`) the new metadata-lock ticket DBRE-258 now ranks first in retrieval (it mentions `lock_wait_timeout`), so ticket top-1 dropped to 97.1%, but the gate still showed only the right ticket, DBRE-104.
+
+**Results, Claude on Pinecone (61 cases, one run):** 100% on every gated metric, held-out included; the same `bench-q2` ranking effect (ticket top-1 97.1%). Gemini runs and the Aurora re-seed are still to do.
+
 ---
 
 ## 2. Lessons from running these evals
@@ -232,13 +251,16 @@ aws rds describe-db-clusters --db-cluster-identifier fde-pgvector-dev \
 
 **Pinecone:** nothing to start; the index is serverless.
 
-### Step 3: Make sure the tables are seeded (first time per backend)
+### Step 3: Seed the stores with the current seed data
 
-The eval only *searches*. It fails with an `IndexError` if the runbook or standards tables are empty. Run the interactive CLI once, answer `yes` to the seeding prompt, then type `exit` at the symptom prompt:
+The eval only *searches*, and it refuses to start unless both stores hold the current `seed_data.py` records (same count and same `SEED_FINGERPRINT`). Seed once per backend, and again with `--reset` after `seed_data.py` changes:
 
 ```bash
-python vectordb_rag_troubleshooting.py --db-target docker     # or aurora / pinecone
+python seed.py --db-target docker --check     # empty / stale / current
+python seed.py --db-target docker --reset     # or aurora / pinecone
 ```
+
+The fingerprint is saved in the results file as `seed_fingerprint`, and the baseline comparison prints a note when it differs from the baseline's.
 
 ### Step 4: Run the eval
 

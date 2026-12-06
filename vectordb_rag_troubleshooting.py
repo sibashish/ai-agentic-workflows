@@ -63,130 +63,6 @@ REDACTIONS = (
 RUNBOOKS_TABLE = "dba_runbooks"
 STANDARDS_TABLE = "dba_architecture_standards"
 
-SAMPLE_RUNBOOKS = [
-    (
-        "Aurora MySQL High CPU & InnoDB Lock Wait Contention",
-        "Investigate InnoDB row lock waits using performance_schema.data_lock_waits and SHOW ENGINE INNODB STATUS. Often caused by unindexed UPDATE queries or long-running batch jobs blocking OLTP transactions.",
-        "aurora-mysql",
-        {"engine": "Aurora MySQL 8.0", "severity": 1, "jira_ref": "DBRE-104", "status": "Resolved", "last_updated": "2026-06-12"},
-    ),
-    (
-        "Aurora Replica Lag Spike During Heavy Read Traffic",
-        "Check Aurora ReplicaLag in CloudWatch alongside BufferPoolHitRatio. Triggered by large analytical table scans on reader nodes or heavy DDL replication replay.",
-        "aurora-mysql",
-        {"engine": "Aurora MySQL 8.0", "severity": 2, "jira_ref": "DBRE-118", "status": "Resolved", "last_updated": "2025-11-03"},
-    ),
-    (
-        "PostgreSQL Connection Pool Exhaustion (FATAL: remaining connection slots)",
-        "Resolve FATAL remaining connection slots are reserved by inspecting pg_stat_activity for idle-in-transaction sessions and routing serverless apps through PgBouncer or AWS RDS Proxy.",
-        "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-142", "status": "Resolved", "last_updated": "2026-02-20"},
-    ),
-    (
-        "pgvector HNSW Index Build Out-of-Memory Error",
-        "When CREATE INDEX USING hnsw fails or spills to disk temp files, increase maintenance_work_mem to at least 1GB for the session before building high-dimensional vector indexes.",
-        "postgres",
-        {"engine": "PostgreSQL 17", "severity": 3, "jira_ref": "DBRE-159", "status": "Resolved", "last_updated": "2026-09-08"},
-    ),
-    (
-        "IAM Database Authentication Token Expiration Failure",
-        "Verify AWS Secrets Manager rotation permissions and ensure connection pools refresh SSL/TLS IAM auth tokens before the 15-minute expiration window.",
-        "security",
-        {"engine": "Multi-Engine", "severity": 2, "jira_ref": "DBRE-171", "status": "Resolved", "last_updated": "2023-04-02"},
-    ),
-    (
-        "PostgreSQL Missing Relation or Table Does Not Exist (ERROR: relation does not exist)",
-        "Check current database connection (SELECT current_database()), active search_path (SHOW search_path), schema ownership, and recent Flyway/Liquibase DDL migration history before triggering PITR restore.",
-        "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-184", "status": "Resolved", "last_updated": "2024-01-15"},
-    ),
-    (
-        "PostgreSQL Deadlock Detected During Concurrent Batch Updates",
-        "Inspect deadlock victim details in postgresql.log, enforce consistent primary-key lock ordering across worker threads, and keep transactions short.",
-        "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 2, "jira_ref": "DBRE-192", "status": "Open", "last_updated": "2026-10-21"},
-    ),
-    (
-        "PostgreSQL Replication Slot Inactive Causing WAL Disk Bloat",
-        "Query pg_replication_slots for active = false with high retained_wal_bytes, drop orphaned logical/physical slots via pg_drop_replication_slot(), and set max_slot_wal_keep_size.",
-        "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-205", "status": "Resolved", "last_updated": "2025-08-30"},
-    ),
-    (
-        "PostgreSQL Transaction ID Wraparound Warning (autovacuum_freeze_max_age)",
-        "Identify tables closest to wraparound via age(relfrozenxid), terminate long-running idle transactions blocking xmin horizon, and run VACUUM FREEZE on high-churn tables.",
-        "postgres",
-        {"engine": "PostgreSQL 16/17", "severity": 1, "jira_ref": "DBRE-219", "status": "Resolved", "last_updated": "2022-07-19"},
-    ),
-    (
-        "Aurora TLS Certificate Verification Failure (sslmode=verify-full)",
-        "Download the latest AWS RDS global CA bundle (global-bundle.pem), verify endpoint hostname matches the certificate SAN (avoid raw IP addresses), and set sslrootcert.",
-        "security",
-        {"engine": "Aurora PostgreSQL/MySQL", "severity": 2, "jira_ref": "DBRE-231", "status": "Resolved", "last_updated": "2026-05-04"},
-    ),
-]
-
-SAMPLE_STANDARDS = [
-    (
-        "Database Connectivity & Endpoint Reachability Standard",
-        "For connection timeouts, refused connections, or unreachable Aurora/Cloud SQL endpoints: 1) Verify DB instance status is available in AWS RDS/GCP Console. 2) Confirm inbound Security Group rules allow TCP 3306 (MySQL) or 5432 (PostgreSQL) from the client subnet. 3) Check VPC route tables, DNS resolution of writer/reader endpoints, and RDS Proxy / PgBouncer health. Escalation: #cloud-network-oncall.",
-        "Database Connectivity",
-        {
-            "standard_id": "STD-CONN-01",
-            "engines": ["mysql", "postgres"],
-            "last_updated": "2026-03-01",
-            "owner": "Core DBRE",
-            "confluence_url": "https://internal.corp",
-        },
-    ),
-    (
-        "Performance Tuning & Query Contention Standard",
-        "For high CPU, slow queries, lock waits, or replica lag: 1) Capture active sessions via SHOW FULL PROCESSLIST (MySQL) or pg_stat_activity (PostgreSQL). 2) Inspect EXPLAIN plans for missing composite indexes or full table scans. 3) Use ALGORITHM=INPLACE, LOCK=NONE (MySQL) or CREATE INDEX CONCURRENTLY (PostgreSQL) for zero-downtime DDL. Escalation: #db-performance.",
-        "Performance Tuning",
-        {
-            "standard_id": "STD-PERF-02",
-            "engines": ["mysql", "postgres"],
-            "last_updated": "2025-09-15",
-            "owner": "Core DBRE",
-            "confluence_url": "https://internal.corp",
-        },
-    ),
-    (
-        "Network, VPC Peering & DNS Routing Standard",
-        "For intermittent packet loss, cross-AZ latency, or PrivateLink failures: 1) Run VPC Reachability Analyzer between application ENI and database ENI. 2) Verify private hosted zone DNS TTLs and Transit Gateway attachments. Escalation: #netops-escalation.",
-        "Network",
-        {
-            "standard_id": "STD-NET-03",
-            "last_updated": "2023-02-10",
-            "owner": "Cloud Infrastructure",
-            "confluence_url": "https://internal.corp",
-        },
-    ),
-    (
-        "Backup, Point-in-Time Recovery (PITR) & Failover Standard",
-        "For accidental data deletion, corrupted writes, or snapshot restore drills: 1) Never overwrite production in place; restore PITR to a clone cluster first. 2) Validate row counts and checksums before switching application DNS endpoints. Escalation: #db-disaster-recovery.",
-        "Backup and Recovery",
-        {
-            "standard_id": "STD-BKP-04",
-            "last_updated": "2026-07-22",
-            "owner": "Core DBRE",
-            "confluence_url": "https://internal.corp",
-        },
-    ),
-    (
-        "Security, IAM Auth & TLS Encryption Standard",
-        "For authentication failures, expired certificates, or privilege errors: 1) Enforce sslmode=require using AWS RDS global CA bundle. 2) Rotate credentials via AWS Secrets Manager and avoid static superuser logins in app configs. Escalation: #infosec-db-guard.",
-        "Security",
-        {
-            "standard_id": "STD-SEC-05",
-            "last_updated": "2024-06-30",
-            "owner": "Database Security",
-            "confluence_url": "https://internal.corp",
-        },
-    ),
-]
-
-
 class RelevanceCheck(BaseModel):
     is_valid_db_issue: bool
     relevant_standard_id: str | None
@@ -273,8 +149,7 @@ def detect_engine_family(query: str) -> str | None:
 
 def ticket_engine_families(engine: str | None) -> set[str]:
     """Families a ticket's `engine` metadata covers. Empty means multi-engine (applies to any query)."""
-    text = (engine or "").lower()
-    return {family for family in ("mysql", "postgres") if family in text}
+    return {family for family, pattern in ENGINE_PATTERNS.items() if re.search(pattern, engine or "", re.IGNORECASE)}
 
 
 def record_engine_families(metadata: dict) -> set[str]:
@@ -296,35 +171,21 @@ def filter_by_engine(hits: list[dict], family: str | None) -> list[dict]:
 
 
 def ensure_tables_ready(vectordb_type: str = "docker") -> None:
-    import time
+    """Stops when a store is empty and warns when it holds older seed data. Seeding is seed.py's job."""
+    import sys
 
-    seeded_pinecone = False
-    init_store(table_name=RUNBOOKS_TABLE, vectordb_type=vectordb_type, dimensions=768)
-    runbook_count = get_store_count(RUNBOOKS_TABLE, vectordb_type=vectordb_type)
-    print(f"Collection {RUNBOOKS_TABLE} currently has {runbook_count} record(s).")
+    from seed import seed_status  # imported here: seed.py imports this module
 
-    if runbook_count == 0:
-        choice = input(f"Populate {RUNBOOKS_TABLE} with sample Jira runbooks? (yes/no): ").strip().lower()
-        if choice in ("y", "yes"):
-            for title, content, category, meta in SAMPLE_RUNBOOKS:
-                store_record(title, content, category, meta, table_name=RUNBOOKS_TABLE, vectordb_type=vectordb_type)
-            print(f"  Populated {RUNBOOKS_TABLE} with {len(SAMPLE_RUNBOOKS)} runbooks.")
-            seeded_pinecone = vectordb_type == "pinecone"
-
-    init_store(table_name=STANDARDS_TABLE, vectordb_type=vectordb_type, dimensions=768)
-    standards_count = get_store_count(STANDARDS_TABLE, vectordb_type=vectordb_type)
-    if standards_count == 0:
-        print(f"Initializing and populating {STANDARDS_TABLE} with domain troubleshooting standards...")
-        for title, content, category, meta in SAMPLE_STANDARDS:
-            store_record(title, content, category, meta, table_name=STANDARDS_TABLE, vectordb_type=vectordb_type)
-        print(f"  Populated {STANDARDS_TABLE} with {len(SAMPLE_STANDARDS)} domain playbooks.\n")
-        seeded_pinecone = seeded_pinecone or (vectordb_type == "pinecone")
-    else:
-        print(f"Collection {STANDARDS_TABLE} is ready ({standards_count} domain playbooks).\n")
-
-    if seeded_pinecone:
-        print("Waiting 3s for Pinecone Serverless eventual consistency indexing...")
-        time.sleep(3)
+    status = seed_status(vectordb_type)
+    for table, state in status.items():
+        print(f"Collection {table}: {state}")
+    fix = f"python seed.py --db-target {vectordb_type} --reset"
+    if "empty" in status.values():
+        print(f"[ERROR] A store is empty. Seed it first:  {fix}", file=sys.stderr)
+        sys.exit(1)
+    if "stale" in status.values():
+        print(f"Warning: a store holds older seed data, so answers may not match seed_data.py. Re-seed with:  {fix}")
+    print()
 
 
 def retrieve_and_gate(
@@ -424,6 +285,11 @@ def staleness_warnings(meta: dict, today: date | None = None) -> list[str]:
     return warnings
 
 
+def _stored_text(content: str) -> list[str]:
+    """The record's stored text, quoted line by line, so it reads as a source rather than as advice."""
+    return [f"  > {line}" for line in content.splitlines()]
+
+
 def format_internal_references(
     matched_standard: dict | None,
     verified_jiras: list[dict],
@@ -448,7 +314,10 @@ def format_internal_references(
         if details:
             lines.append(f"  {details}")
         lines.extend(f"  WARNING: {w}" for w in staleness_warnings(meta, today))
-        lines.append(f'  "{matched_standard["content"]}"')
+        lines.extend(_stored_text(matched_standard["content"]))
+        for key, label in (("pre_implementation", "Pre-implementation"), ("post_implementation", "Post-implementation"), ("escalation", "Escalation")):
+            if meta.get(key):
+                lines.append(f"  {label}: {meta[key]}")
     else:
         lines.append("\nNo matching playbook.")
 
@@ -456,11 +325,16 @@ def format_internal_references(
         for item in verified_jiras:
             meta = item["metadata"]
             lines.append(f"\nTicket {meta.get('jira_ref', 'N/A')}: {item['title']}")
-            details = _meta_parts(meta, ("engine", "severity", "status", "last_updated"))
+            details = _meta_parts(meta, ("engine", "severity", "status", "resolution", "last_updated"))
             if details:
                 lines.append(f"  {details}")
+            if meta.get("jira_url"):
+                lines.append(f"  Link: {meta['jira_url']}")
             lines.extend(f"  WARNING: {w}" for w in staleness_warnings(meta, today))
-            lines.append(f'  "{item["content"]}"')
+            lines.extend(_stored_text(item["content"]))
+            if meta.get("comments"):
+                lines.append("  Comments:")
+                lines.extend(f"    {comment}" for comment in meta["comments"])
     else:
         lines.append("\nNo matching ticket.")
     return "\n".join(lines)

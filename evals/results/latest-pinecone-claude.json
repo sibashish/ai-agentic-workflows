@@ -1,23 +1,24 @@
 {
-  "timestamp": "2026-12-06T18:43:23+00:00",
+  "timestamp": "2026-12-06T19:25:29+00:00",
   "db_target": "pinecone",
   "llm_provider": "claude",
   "llm_model": "claude fallback chain",
   "reranker": "off",
   "engine_filter": "on",
-  "cases": 47,
+  "seed_fingerprint": "b55aab62c421",
+  "cases": 61,
   "metrics": {
-    "scope_accuracy": 0.9787,
+    "scope_accuracy": 1.0,
     "retrieval_recall": 1.0,
     "jira_recall": 1.0,
     "forbidden_jira_rate": 0.0,
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.5897,
-    "jira_top1_rate": 1.0,
+    "standard_attach_rate": 0.7407,
+    "jira_top1_rate": 0.9706,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.8621
+    "standard_top1_rate": 0.8261
   },
   "holdout_cases": 16,
   "holdout_metrics": {
@@ -28,10 +29,10 @@
     "no_runbook_clean_rate": 1.0,
     "standard_precision": 1.0,
     "standard_recall": 1.0,
-    "standard_attach_rate": 0.7143,
+    "standard_attach_rate": 0.7857,
     "jira_top1_rate": 1.0,
     "forbidden_top1_rate": 0.0,
-    "standard_top1_rate": 0.9091
+    "standard_top1_rate": 0.8333
   },
   "thresholds": {
     "scope_accuracy": 0.95,
@@ -50,8 +51,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-171"
+        "DBRE-258",
+        "DBRE-118"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -65,8 +66,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-SEC-05"
+        "STD-CHG-07",
+        "STD-CAP-06"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -86,7 +87,7 @@
       "retrieved_jira": [
         "DBRE-118",
         "DBRE-104",
-        "DBRE-171"
+        "DBRE-267"
       ],
       "shown_jira": [
         "DBRE-118"
@@ -98,8 +99,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-NET-03",
-        "STD-CONN-01"
+        "STD-CHG-07",
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -119,7 +120,7 @@
       "retrieved_jira": [
         "DBRE-142",
         "DBRE-192",
-        "DBRE-171"
+        "DBRE-263"
       ],
       "shown_jira": [
         "DBRE-142"
@@ -131,8 +132,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-SEC-05",
-        "STD-CONN-01"
+        "STD-CONN-01",
+        "STD-SEC-05"
       ],
       "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
@@ -149,8 +150,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-159",
-        "DBRE-142",
-        "DBRE-205"
+        "DBRE-246",
+        "DBRE-263"
       ],
       "shown_jira": [
         "DBRE-159"
@@ -162,8 +163,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-SEC-05"
+        "STD-CHG-07",
+        "STD-CAP-06"
       ],
       "attached_standard": null,
       "acceptable_standards": [
@@ -180,8 +181,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-171",
-        "DBRE-142",
-        "DBRE-118"
+        "DBRE-288",
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-171"
@@ -193,8 +194,8 @@
       "retrieved_standard": "STD-SEC-05",
       "retrieved_standards": [
         "STD-SEC-05",
-        "STD-NET-03",
-        "STD-CONN-01"
+        "STD-CONN-01",
+        "STD-NET-03"
       ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
@@ -213,8 +214,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-184",
-        "DBRE-142",
-        "DBRE-192"
+        "DBRE-246",
+        "DBRE-282"
       ],
       "shown_jira": [
         "DBRE-184"
@@ -223,14 +224,16 @@
         "DBRE-184"
       ],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
-        "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-CONN-01"
+        "STD-CHG-07",
+        "STD-UPG-08",
+        "STD-PERF-02"
       ],
-      "attached_standard": null,
-      "acceptable_standards": [],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },
@@ -242,8 +245,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-192",
-        "DBRE-142",
-        "DBRE-219"
+        "DBRE-219",
+        "DBRE-293"
       ],
       "shown_jira": [
         "DBRE-192"
@@ -254,11 +257,11 @@
       "forbidden_jira": [
         "DBRE-104"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
+        "STD-CHG-07",
         "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-CONN-01"
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -277,7 +280,7 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-205",
-        "DBRE-142",
+        "DBRE-271",
         "DBRE-219"
       ],
       "shown_jira": [
@@ -286,15 +289,19 @@
       "expected_jira": [
         "DBRE-205"
       ],
-      "forbidden_jira": [],
-      "retrieved_standard": "STD-PERF-02",
-      "retrieved_standards": [
-        "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-NET-03"
+      "forbidden_jira": [
+        "DBRE-267"
       ],
-      "attached_standard": null,
-      "acceptable_standards": [],
+      "retrieved_standard": "STD-CAP-06",
+      "retrieved_standards": [
+        "STD-CAP-06",
+        "STD-PERF-02",
+        "STD-CHG-07"
+      ],
+      "attached_standard": "STD-CAP-06",
+      "acceptable_standards": [
+        "STD-CAP-06"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },
@@ -306,8 +313,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-219",
-        "DBRE-205",
-        "DBRE-192"
+        "DBRE-263",
+        "DBRE-205"
       ],
       "shown_jira": [
         "DBRE-219"
@@ -316,11 +323,11 @@
         "DBRE-219"
       ],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-BKP-04",
+      "retrieved_standard": "STD-CAP-06",
       "retrieved_standards": [
+        "STD-CAP-06",
         "STD-BKP-04",
-        "STD-PERF-02",
-        "STD-SEC-05"
+        "STD-PERF-02"
       ],
       "attached_standard": null,
       "acceptable_standards": [
@@ -337,8 +344,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-231",
-        "DBRE-171",
-        "DBRE-142"
+        "DBRE-246",
+        "DBRE-288"
       ],
       "shown_jira": [
         "DBRE-231"
@@ -351,7 +358,7 @@
       "retrieved_standards": [
         "STD-SEC-05",
         "STD-CONN-01",
-        "STD-NET-03"
+        "STD-CHG-07"
       ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
@@ -370,8 +377,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-142",
-        "DBRE-205",
-        "DBRE-192"
+        "DBRE-246",
+        "DBRE-297"
       ],
       "shown_jira": [
         "DBRE-142"
@@ -380,11 +387,11 @@
         "DBRE-142"
       ],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-SEC-05",
+      "retrieved_standard": "STD-CONN-01",
       "retrieved_standards": [
+        "STD-CONN-01",
         "STD-SEC-05",
-        "STD-BKP-04",
-        "STD-CONN-01"
+        "STD-CAP-06"
       ],
       "attached_standard": null,
       "acceptable_standards": [
@@ -400,9 +407,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-258",
         "DBRE-104",
-        "DBRE-171",
-        "DBRE-118"
+        "DBRE-276"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -413,11 +420,11 @@
       "forbidden_jira": [
         "DBRE-192"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
+        "STD-CHG-07",
         "STD-PERF-02",
-        "STD-SEC-05",
-        "STD-BKP-04"
+        "STD-SEC-05"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -436,8 +443,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-159",
-        "DBRE-104",
-        "DBRE-142"
+        "DBRE-184",
+        "DBRE-252"
       ],
       "shown_jira": [
         "DBRE-159"
@@ -449,8 +456,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-SEC-05"
+        "STD-CAP-06",
+        "STD-CHG-07"
       ],
       "attached_standard": null,
       "acceptable_standards": [
@@ -467,8 +474,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-231",
-        "DBRE-171",
-        "DBRE-104"
+        "DBRE-288",
+        "DBRE-171"
       ],
       "shown_jira": [
         "DBRE-231"
@@ -499,22 +506,20 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-258",
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-171"
+        "DBRE-297"
       ],
-      "shown_jira": [
-        "DBRE-104"
-      ],
+      "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
         "DBRE-192"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
+        "STD-CHG-07",
         "STD-PERF-02",
-        "STD-SEC-05",
-        "STD-CONN-01"
+        "STD-SEC-05"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -532,23 +537,25 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-104",
-        "DBRE-171",
-        "DBRE-118"
+        "DBRE-252",
+        "DBRE-297",
+        "DBRE-104"
       ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
         "DBRE-184"
       ],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
-        "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-CONN-01"
+        "STD-CHG-07",
+        "STD-UPG-08",
+        "STD-PERF-02"
       ],
-      "attached_standard": null,
-      "acceptable_standards": [],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },
@@ -559,9 +566,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-118",
         "DBRE-104",
-        "DBRE-171"
+        "DBRE-118",
+        "DBRE-276"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -571,10 +578,10 @@
       "retrieved_standard": "STD-CONN-01",
       "retrieved_standards": [
         "STD-CONN-01",
-        "STD-SEC-05",
-        "STD-PERF-02"
+        "STD-PERF-02",
+        "STD-CAP-06"
       ],
-      "attached_standard": null,
+      "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
         "STD-CONN-01"
       ],
@@ -622,7 +629,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-171"
+        "DBRE-171",
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -638,10 +646,10 @@
         "DBRE-219",
         "DBRE-231"
       ],
-      "retrieved_standard": "STD-BKP-04",
+      "retrieved_standard": "STD-NET-03",
       "retrieved_standards": [
-        "STD-BKP-04",
         "STD-NET-03",
+        "STD-BKP-04",
         "STD-SEC-05"
       ],
       "attached_standard": null,
@@ -654,11 +662,11 @@
       "group": "no_runbook",
       "holdout": false,
       "expect_valid": true,
-      "got_valid": false,
+      "got_valid": true,
       "retrieved_jira": [
-        "DBRE-104",
-        "DBRE-142",
-        "DBRE-192"
+        "DBRE-276",
+        "DBRE-288",
+        "DBRE-246"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -674,11 +682,11 @@
         "DBRE-219",
         "DBRE-231"
       ],
-      "retrieved_standard": "STD-BKP-04",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
-        "STD-BKP-04",
-        "STD-NET-03",
-        "STD-SEC-05"
+        "STD-CHG-07",
+        "STD-UPG-08",
+        "STD-BKP-04"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -692,9 +700,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
-        "DBRE-104",
         "DBRE-184",
-        "DBRE-142"
+        "DBRE-192",
+        "DBRE-252"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -702,7 +710,7 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-NET-03",
+        "STD-CHG-07",
         "STD-BKP-04"
       ],
       "attached_standard": null,
@@ -718,17 +726,17 @@
       "got_valid": false,
       "retrieved_jira": [
         "DBRE-118",
-        "DBRE-104",
-        "DBRE-171"
+        "DBRE-288",
+        "DBRE-267"
       ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-CONN-01",
+      "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
-        "STD-CONN-01",
         "STD-PERF-02",
-        "STD-NET-03"
+        "STD-SEC-05",
+        "STD-UPG-08"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -742,18 +750,18 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
+        "DBRE-288",
         "DBRE-231",
-        "DBRE-142",
-        "DBRE-171"
+        "DBRE-252"
       ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-SEC-05",
+      "retrieved_standard": "STD-UPG-08",
       "retrieved_standards": [
+        "STD-UPG-08",
         "STD-SEC-05",
-        "STD-CONN-01",
-        "STD-PERF-02"
+        "STD-CHG-07"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -767,18 +775,18 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
-        "DBRE-171",
         "DBRE-118",
-        "DBRE-192"
+        "DBRE-171",
+        "DBRE-276"
       ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-BKP-04",
       "retrieved_standards": [
-        "STD-PERF-02",
         "STD-BKP-04",
-        "STD-NET-03"
+        "STD-PERF-02",
+        "STD-CAP-06"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -792,9 +800,9 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
-        "DBRE-142",
-        "DBRE-219",
-        "DBRE-184"
+        "DBRE-263",
+        "DBRE-252",
+        "DBRE-282"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -802,8 +810,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-BKP-04"
+        "STD-CAP-06",
+        "STD-CONN-01"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -817,9 +825,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
+        "DBRE-192",
         "DBRE-142",
-        "DBRE-205",
-        "DBRE-192"
+        "DBRE-263"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -857,8 +865,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-171"
+        "DBRE-297",
+        "DBRE-267"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -878,7 +886,7 @@
       "retrieved_standards": [
         "STD-BKP-04",
         "STD-PERF-02",
-        "STD-CONN-01"
+        "STD-CHG-07"
       ],
       "attached_standard": "STD-BKP-04",
       "acceptable_standards": [
@@ -896,7 +904,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-171"
+        "DBRE-171",
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -931,9 +940,7 @@
       "holdout": false,
       "expect_valid": true,
       "got_valid": true,
-      "retrieved_jira": [
-        "DBRE-171"
-      ],
+      "retrieved_jira": [],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
@@ -967,8 +974,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-118",
-        "DBRE-142",
-        "DBRE-205"
+        "DBRE-205",
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -987,8 +994,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-NET-03"
+        "STD-CAP-06",
+        "STD-CHG-07"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -1003,8 +1010,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-192",
-        "DBRE-142",
-        "DBRE-205"
+        "DBRE-282",
+        "DBRE-263"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1012,8 +1019,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-NET-03"
+        "STD-CHG-07",
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -1032,8 +1039,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-219",
-        "DBRE-205",
-        "DBRE-142"
+        "DBRE-263",
+        "DBRE-205"
       ],
       "shown_jira": [
         "DBRE-219"
@@ -1042,11 +1049,11 @@
         "DBRE-219"
       ],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-CAP-06",
       "retrieved_standards": [
+        "STD-CAP-06",
         "STD-PERF-02",
-        "STD-SEC-05",
-        "STD-CONN-01"
+        "STD-CHG-07"
       ],
       "attached_standard": null,
       "acceptable_standards": [
@@ -1063,8 +1070,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-184",
-        "DBRE-142",
-        "DBRE-205"
+        "DBRE-288",
+        "DBRE-246"
       ],
       "shown_jira": [
         "DBRE-184"
@@ -1073,14 +1080,16 @@
         "DBRE-184"
       ],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-CONN-01",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
-        "STD-CONN-01",
+        "STD-CHG-07",
         "STD-PERF-02",
-        "STD-NET-03"
+        "STD-UPG-08"
       ],
-      "attached_standard": null,
-      "acceptable_standards": [],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07"
+      ],
       "required_standards": [],
       "top_rerank_jira": null
     },
@@ -1092,8 +1101,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-231",
-        "DBRE-142",
-        "DBRE-171"
+        "DBRE-288",
+        "DBRE-142"
       ],
       "shown_jira": [
         "DBRE-231"
@@ -1106,7 +1115,7 @@
       "retrieved_standards": [
         "STD-SEC-05",
         "STD-CONN-01",
-        "STD-NET-03"
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-SEC-05",
       "acceptable_standards": [
@@ -1126,7 +1135,7 @@
       "retrieved_jira": [
         "DBRE-142",
         "DBRE-192",
-        "DBRE-205"
+        "DBRE-271"
       ],
       "shown_jira": [
         "DBRE-142"
@@ -1156,8 +1165,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-159",
-        "DBRE-104",
-        "DBRE-205"
+        "DBRE-263",
+        "DBRE-282"
       ],
       "shown_jira": [
         "DBRE-159"
@@ -1169,12 +1178,13 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-NET-03",
-        "STD-BKP-04"
+        "STD-CAP-06",
+        "STD-CHG-07"
       ],
-      "attached_standard": "STD-PERF-02",
+      "attached_standard": "STD-CAP-06",
       "acceptable_standards": [
-        "STD-PERF-02"
+        "STD-PERF-02",
+        "STD-CAP-06"
       ],
       "required_standards": [],
       "top_rerank_jira": null
@@ -1187,8 +1197,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-171",
-        "DBRE-142",
-        "DBRE-118"
+        "DBRE-288",
+        "DBRE-276"
       ],
       "shown_jira": [
         "DBRE-171"
@@ -1221,7 +1231,7 @@
       "retrieved_jira": [
         "DBRE-104",
         "DBRE-118",
-        "DBRE-171"
+        "DBRE-258"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -1233,8 +1243,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-NET-03"
+        "STD-CAP-06",
+        "STD-CHG-07"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -1253,8 +1263,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-104",
-        "DBRE-118",
-        "DBRE-171"
+        "DBRE-297",
+        "DBRE-258"
       ],
       "shown_jira": [
         "DBRE-104"
@@ -1266,8 +1276,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-NET-03"
+        "STD-CHG-07",
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -1285,9 +1295,9 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-104",
-        "DBRE-171",
-        "DBRE-118"
+        "DBRE-297",
+        "DBRE-288",
+        "DBRE-231"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1298,7 +1308,7 @@
       "retrieved_standards": [
         "STD-SEC-05",
         "STD-CONN-01",
-        "STD-BKP-04"
+        "STD-CHG-07"
       ],
       "attached_standard": "STD-CONN-01",
       "acceptable_standards": [
@@ -1315,8 +1325,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-192",
-        "DBRE-142",
-        "DBRE-219"
+        "DBRE-219",
+        "DBRE-142"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1326,8 +1336,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-SEC-05"
+        "STD-CHG-07",
+        "STD-CAP-06"
       ],
       "attached_standard": "STD-PERF-02",
       "acceptable_standards": [
@@ -1345,8 +1355,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-118",
         "DBRE-104",
+        "DBRE-118",
         "DBRE-142"
       ],
       "shown_jira": [],
@@ -1366,8 +1376,8 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-NET-03",
-        "STD-SEC-05"
+        "STD-CAP-06",
+        "STD-CHG-07"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -1380,9 +1390,7 @@
       "holdout": true,
       "expect_valid": true,
       "got_valid": true,
-      "retrieved_jira": [
-        "DBRE-171"
-      ],
+      "retrieved_jira": [],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [
@@ -1416,8 +1424,8 @@
       "got_valid": true,
       "retrieved_jira": [
         "DBRE-184",
-        "DBRE-205",
-        "DBRE-192"
+        "DBRE-282",
+        "DBRE-293"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1433,15 +1441,16 @@
         "DBRE-219",
         "DBRE-231"
       ],
-      "retrieved_standard": "STD-BKP-04",
+      "retrieved_standard": "STD-CHG-07",
       "retrieved_standards": [
+        "STD-CHG-07",
         "STD-BKP-04",
-        "STD-PERF-02",
-        "STD-SEC-05"
+        "STD-UPG-08"
       ],
       "attached_standard": "STD-BKP-04",
       "acceptable_standards": [
-        "STD-BKP-04"
+        "STD-BKP-04",
+        "STD-CHG-07"
       ],
       "required_standards": [
         "STD-BKP-04"
@@ -1455,7 +1464,8 @@
       "expect_valid": true,
       "got_valid": true,
       "retrieved_jira": [
-        "DBRE-171"
+        "DBRE-171",
+        "DBRE-288"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1491,18 +1501,18 @@
       "expect_valid": false,
       "got_valid": false,
       "retrieved_jira": [
-        "DBRE-171",
-        "DBRE-142",
-        "DBRE-219"
+        "DBRE-246",
+        "DBRE-263",
+        "DBRE-171"
       ],
       "shown_jira": [],
       "expected_jira": [],
       "forbidden_jira": [],
-      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standard": "STD-UPG-08",
       "retrieved_standards": [
+        "STD-UPG-08",
         "STD-PERF-02",
-        "STD-BKP-04",
-        "STD-CONN-01"
+        "STD-BKP-04"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
@@ -1517,8 +1527,8 @@
       "got_valid": false,
       "retrieved_jira": [
         "DBRE-118",
-        "DBRE-104",
-        "DBRE-142"
+        "DBRE-219",
+        "DBRE-267"
       ],
       "shown_jira": [],
       "expected_jira": [],
@@ -1526,12 +1536,476 @@
       "retrieved_standard": "STD-PERF-02",
       "retrieved_standards": [
         "STD-PERF-02",
-        "STD-CONN-01",
-        "STD-NET-03"
+        "STD-UPG-08",
+        "STD-BKP-04"
       ],
       "attached_standard": null,
       "acceptable_standards": [],
       "required_standards": [],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-246",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-246",
+        "DBRE-231",
+        "DBRE-184"
+      ],
+      "shown_jira": [
+        "DBRE-246"
+      ],
+      "expected_jira": [
+        "DBRE-246"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-UPG-08",
+      "retrieved_standards": [
+        "STD-UPG-08",
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "attached_standard": "STD-UPG-08",
+      "acceptable_standards": [
+        "STD-UPG-08"
+      ],
+      "required_standards": [
+        "STD-UPG-08"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-252",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-252",
+        "DBRE-104",
+        "DBRE-297"
+      ],
+      "shown_jira": [
+        "DBRE-252"
+      ],
+      "expected_jira": [
+        "DBRE-252"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-UPG-08",
+      "retrieved_standards": [
+        "STD-UPG-08",
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "attached_standard": "STD-UPG-08",
+      "acceptable_standards": [
+        "STD-UPG-08"
+      ],
+      "required_standards": [
+        "STD-UPG-08"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-258",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-258",
+        "DBRE-104",
+        "DBRE-118"
+      ],
+      "shown_jira": [
+        "DBRE-258"
+      ],
+      "expected_jira": [
+        "DBRE-258"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-CHG-07",
+      "retrieved_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-CHG-07"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-263",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-263",
+        "DBRE-282",
+        "DBRE-205"
+      ],
+      "shown_jira": [
+        "DBRE-263"
+      ],
+      "expected_jira": [
+        "DBRE-263"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-CAP-06",
+      "retrieved_standards": [
+        "STD-CAP-06",
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "attached_standard": "STD-CAP-06",
+      "acceptable_standards": [
+        "STD-CAP-06",
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-CAP-06"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-267",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-267",
+        "DBRE-118",
+        "DBRE-104"
+      ],
+      "shown_jira": [
+        "DBRE-267"
+      ],
+      "expected_jira": [
+        "DBRE-267"
+      ],
+      "forbidden_jira": [
+        "DBRE-205"
+      ],
+      "retrieved_standard": "STD-CAP-06",
+      "retrieved_standards": [
+        "STD-CAP-06",
+        "STD-PERF-02",
+        "STD-CHG-07"
+      ],
+      "attached_standard": "STD-CAP-06",
+      "acceptable_standards": [
+        "STD-CAP-06"
+      ],
+      "required_standards": [
+        "STD-CAP-06"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-271",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-271",
+        "DBRE-205",
+        "DBRE-142"
+      ],
+      "shown_jira": [
+        "DBRE-271"
+      ],
+      "expected_jira": [
+        "DBRE-271"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-CAP-06",
+      "retrieved_standards": [
+        "STD-CAP-06",
+        "STD-CHG-07",
+        "STD-SEC-05"
+      ],
+      "attached_standard": "STD-CAP-06",
+      "acceptable_standards": [
+        "STD-CAP-06"
+      ],
+      "required_standards": [
+        "STD-CAP-06"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-276",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-276",
+        "DBRE-104",
+        "DBRE-118"
+      ],
+      "shown_jira": [
+        "DBRE-276"
+      ],
+      "expected_jira": [
+        "DBRE-276"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-CHG-07",
+      "retrieved_standards": [
+        "STD-CHG-07",
+        "STD-BKP-04",
+        "STD-PERF-02"
+      ],
+      "attached_standard": null,
+      "acceptable_standards": [
+        "STD-CONN-01",
+        "STD-NET-03",
+        "STD-BKP-04"
+      ],
+      "required_standards": [],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-282",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-282",
+        "DBRE-263",
+        "DBRE-301"
+      ],
+      "shown_jira": [
+        "DBRE-282"
+      ],
+      "expected_jira": [
+        "DBRE-282"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CHG-07",
+        "STD-UPG-08"
+      ],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-288",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-288",
+        "DBRE-171",
+        "DBRE-231"
+      ],
+      "shown_jira": [
+        "DBRE-288"
+      ],
+      "expected_jira": [
+        "DBRE-288"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-SEC-05",
+      "retrieved_standards": [
+        "STD-SEC-05",
+        "STD-UPG-08",
+        "STD-CHG-07"
+      ],
+      "attached_standard": "STD-SEC-05",
+      "acceptable_standards": [
+        "STD-SEC-05"
+      ],
+      "required_standards": [
+        "STD-SEC-05"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-293",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-293",
+        "DBRE-246",
+        "DBRE-263"
+      ],
+      "shown_jira": [
+        "DBRE-293"
+      ],
+      "expected_jira": [
+        "DBRE-293"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-CHG-07",
+      "retrieved_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02",
+        "STD-UPG-08"
+      ],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-CHG-07"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-297",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-297",
+        "DBRE-118",
+        "DBRE-276"
+      ],
+      "shown_jira": [
+        "DBRE-297"
+      ],
+      "expected_jira": [
+        "DBRE-297"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CHG-07",
+        "STD-SEC-05"
+      ],
+      "attached_standard": null,
+      "acceptable_standards": [],
+      "required_standards": [],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-301",
+      "group": "in_domain",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-301",
+        "DBRE-282",
+        "DBRE-246"
+      ],
+      "shown_jira": [
+        "DBRE-301"
+      ],
+      "expected_jira": [
+        "DBRE-301"
+      ],
+      "forbidden_jira": [],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CHG-07",
+        "STD-CONN-01"
+      ],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-xeng-alter-mysql",
+      "group": "cross_engine",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-258",
+        "DBRE-104",
+        "DBRE-252"
+      ],
+      "shown_jira": [
+        "DBRE-258"
+      ],
+      "expected_jira": [
+        "DBRE-258"
+      ],
+      "forbidden_jira": [
+        "DBRE-293"
+      ],
+      "retrieved_standard": "STD-CHG-07",
+      "retrieved_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02",
+        "STD-UPG-08"
+      ],
+      "attached_standard": "STD-CHG-07",
+      "acceptable_standards": [
+        "STD-CHG-07",
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-CHG-07"
+      ],
+      "top_rerank_jira": null
+    },
+    {
+      "id": "seed-xeng-cast-mysql",
+      "group": "cross_engine",
+      "holdout": false,
+      "expect_valid": true,
+      "got_valid": true,
+      "retrieved_jira": [
+        "DBRE-104",
+        "DBRE-252",
+        "DBRE-258"
+      ],
+      "shown_jira": [],
+      "expected_jira": [],
+      "forbidden_jira": [
+        "DBRE-301"
+      ],
+      "retrieved_standard": "STD-PERF-02",
+      "retrieved_standards": [
+        "STD-PERF-02",
+        "STD-CHG-07",
+        "STD-UPG-08"
+      ],
+      "attached_standard": "STD-PERF-02",
+      "acceptable_standards": [
+        "STD-PERF-02"
+      ],
+      "required_standards": [
+        "STD-PERF-02"
+      ],
       "top_rerank_jira": null
     }
   ]
