@@ -12,6 +12,26 @@ The relevance gate and answer synthesis can run on **Gemini or Claude** (`--llm-
 
 ## Architecture
 
+### How a question is answered
+
+```mermaid
+flowchart LR
+    Q[Symptom] --> E["Embed<br/>gemini-embedding-001<br/>(cached)"]
+    E --> S["Search<br/>tickets: hybrid<br/>playbooks: vector"]
+    S --> F["Engine filter<br/>rules, no model"]
+    F --> R["Rerank tickets 9 → 3<br/>local cross-encoder"]
+    R --> G{"LLM gate<br/>in scope?<br/>which playbook?<br/>which tickets?"}
+    G -->|off-topic| X[Rejected]
+    G -->|approved IDs| S1["Section 1<br/>records verbatim<br/>+ staleness warnings"]
+    G -->|in scope: symptom only| S2["Section 2<br/>AI guidance<br/>labelled unverified"]
+    S1 --> S3["Section 3<br/>follow-up conversation"]
+    S2 --> S3
+```
+
+Two LLM calls per question: the gate, and Section 2. Section 2 never sees the internal records, so a stale runbook can't leak into the advice; a record reaches the model only through `/compare <ID>`.
+
+### Components and backends
+
 ```mermaid
 flowchart TD
     U[User: database incident symptom] --> CLI["vectordb_rag_troubleshooting.py<br/>--db-target docker | aurora | pinecone<br/>--llm-provider gemini | claude"]
@@ -41,7 +61,9 @@ flowchart TD
     PCH -->|dense cosine + metadata filter| PC
 
     DISP --> HITS["Unified hits<br/>{id, title, category, content, metadata, score}"]
-    HITS --> GATE{"RelevanceCheck gate (Pydantic)<br/>is_valid_db_issue · relevant_standard_id · relevant_jira_ids"}
+    HITS --> FILT["Engine filter<br/>detect_engine_family · filter_by_engine"]
+    FILT --> RR["Cross-encoder rerank, tickets only<br/>helper/reranker_helper.py · bge-reranker-v2-m3"]
+    RR --> GATE{"RelevanceCheck gate (Pydantic)<br/>is_valid_db_issue · relevant_standard_id · relevant_jira_ids"}
     GATE -->|off-topic| REJ[Reject query]
     GATE -->|verified context| SEC1[Section 1: internal references<br/>playbook + tickets shown verbatim]
     GATE -->|symptom only| SEC2[Section 2: AI guidance<br/>general knowledge, labelled unverified]
@@ -51,7 +73,7 @@ flowchart TD
     GEM{{"helper/gemini_helper.py<br/>ask_gemini · text_to_vector<br/>model fallback · 15s timeout"}}
     CLA{{"helper/claude_helper.py<br/>ask_claude<br/>Haiku 5.5 → Sonnet 5.5 fallback"}}
     GATE -.-> LLM
-    SYN -.-> LLM
+    SEC2 -.-> LLM
     LLM -.gemini.-> GEM
     LLM -.claude.-> CLA
     PGH -.embeddings / rerank.-> GEM
