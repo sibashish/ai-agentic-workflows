@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Python toolkit for LLM-powered agentic workflows and a multi-table "guardrailed" RAG troubleshooting assistant for DBRE incidents. The gate and answer synthesis run on Gemini or Claude; embeddings always use Gemini. The same RAG pipeline can run against three vector backends: local Docker PostgreSQL 17 + pgvector, AWS Aurora PostgreSQL, or Pinecone Serverless. The repo also has infra for these: Terraform (Aurora), a DBRE toolbox Docker image with GitHub Actions CI, and a k8s ops pod. The retrieval latency benchmark moved to the separate `ai-benchmarks` repo.
 
+The GitHub repo is `dbre-rag-assistant` (renamed from `ai-agentic-workflows` on 2026-12-08; the local folder keeps the old name). It is frozen at tag `v1.0-assistant` and takes fixes only; new agent work (LangGraph, MCP, LangSmith, the Terraform guardian) goes in the sibling repo `dbre-incident-agent`. The Gemini and Aurora results files in `evals/results/` predate seed fingerprint `b55aab62c421` and are stale until re-run.
+
 ## Keeping this file current
 
 When a change affects commands, environment variables, architecture or conventions described here, update this file in the same commit. Before committing, check that nothing here has become wrong.

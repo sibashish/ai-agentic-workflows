@@ -1,4 +1,6 @@
-# AI Agentic Workflows & Multi-Backend Vector RAG Engine
+# DBRE RAG Assistant: Multi-Backend Guardrailed Vector RAG
+
+> **Status: v1.0 (tag `v1.0-assistant`, 2026-12-08).** This repo was renamed from `ai-agentic-workflows`; GitHub redirects the old links. It is the hand-built version of the assistant and now receives fixes only. The agent work (LangGraph incident flow, read-only MCP server, LangSmith evals, the Terraform database guardian) continues in [`dbre-incident-agent`](https://github.com/sibashish/dbre-incident-agent), which starts from this repo's history.
 
 A Python and cloud-infrastructure toolkit for **multi-table guardrailed Retrieval-Augmented Generation (RAG)**. The same RAG pipeline runs against three interchangeable vector backends:
 
@@ -165,7 +167,9 @@ RUN_EVALS=1 pytest -s                        # Gemini gate, docker backend
 RUN_EVALS=1 LLM_PROVIDER=claude pytest -s    # Claude gate
 ```
 
-**Current Docker baselines (2026-12-06, 47 cases including 16 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini shows 2 runs (a third hit the free-tier daily quota); Claude shows 3 runs. The committed `evals/results/latest-docker.json` is the second Gemini run, `latest-docker-claude.json` the third Claude run:
+**Which committed baselines are current (checked 2026-12-08).** The seed data changed on 2026-12-06 (E-020, seed fingerprint `b55aab62c421`). Only three results files were produced on that seed: `latest-docker-claude.json`, `latest-docker-claude-norerank.json` and `latest-pinecone-claude.json`. Every Gemini file (`latest-docker.json`, `latest-docker-norerank.json`, `latest-pinecone.json`, `latest-aurora.json`) and `latest-aurora-claude.json` predate it and carry no fingerprint, so treat them as stale until they are re-run (Gemini one run a day on the free tier; Aurora needs the cluster started and `seed.py --db-target aurora --reset`). The tables below are the historical record of those runs.
+
+**Docker baselines (2026-12-06, 47 cases including 16 held-out, engine filter on, gate prompt with the E-006/E-007 changes, Gemini pinned to `gemini-3.5-flash-lite`).** Gemini shows 2 runs (a third hit the free-tier daily quota); Claude shows 3 runs. The committed `evals/results/latest-docker.json` is the second Gemini run, `latest-docker-claude.json` the third Claude run:
 
 | Metric | Threshold | Gemini flash-lite (2 runs) | Claude Haiku 5.5 (3 runs) | Held-out subset: Gemini / Claude |
 | :--- | :--- | ---: | ---: | ---: |
@@ -228,7 +232,7 @@ Details, the full metric list and step-by-step run instructions are in [`docs/ll
 ## Repository Structure
 
 ```text
-ai-agentic-workflows/
+dbre-rag-assistant/
 ├── vectordb_rag_troubleshooting.py   # Multi-table guardrailed RAG agent + backend dispatchers (--db-target)
 ├── seed.py                           # Non-interactive seeding per backend (--reset, --check)
 ├── seed_data.py                      # 22 Jira-style tickets + 8 Confluence-style playbooks, and their fingerprint
@@ -262,8 +266,8 @@ ai-agentic-workflows/
 
 ### 1. Environment
 ```bash
-git clone https://github.com/sibashish/ai-agentic-workflows.git
-cd ai-agentic-workflows
+git clone https://github.com/sibashish/dbre-rag-assistant.git
+cd dbre-rag-assistant
 
 python3 -m venv .venv
 source .venv/bin/activate
