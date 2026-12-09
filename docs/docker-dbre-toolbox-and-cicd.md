@@ -34,7 +34,7 @@ This guide extends our existing **PostgreSQL 17 + `pgvector` knowledge-base envi
 ### Step 2.1: Create the Secrets Manager + Aurora TLS Connectivity Verification Script
 First create the necessary directories 
 ```bash
-cd ~/projects/ai-agentic-workflows
+cd ~/projects/dbre-rag-assistant
 mkdir -p docker/dbre-toolbox k8s
 ```
 Save this as `docker/dbre-toolbox/db_connect_check.py`:
@@ -130,7 +130,7 @@ CMD ["python3", "/opt/dbre/db_connect_check.py"]
 * **`"psycopg[binary]"`** installs `psycopg` bundled with pre-compiled C binaries (`libpq` and C speedups) via a ready-to-run wheel.
 * This avoids installing heavy C compilers (`gcc`, `libpq-dev`) inside the slim Docker image, keeping builds fast and image size small.
 
-### Step 2.3: Create `.dockerignore` at Repository Root (~/projects/ai-agentic-workflows)
+### Step 2.3: Create `.dockerignore` at Repository Root (~/projects/dbre-rag-assistant)
 ```text
 .git
 .venv
@@ -168,7 +168,7 @@ docker run --rm sibashish/dbre-toolbox:v1.0.0 bash -c \
   
 * **Using an explicit user-defined `bridge` network (`dbre_net`)** allows `dbre-toolbox` to reach the local `pgvector` container directly via internal DNS (`host="pgvector"`, `port=5432`) without exposing database traffic externally.
 ```bash
-cd /Users/sibashish/projects/ai-agentic-workflows
+cd /Users/sibashish/projects/dbre-rag-assistant
 
 cat << 'EOF' > docker-compose.yml
 services:
@@ -429,7 +429,7 @@ Manually running `docker build` and `docker push` from a developer laptop only p
 * **Docker Hub Auth & Multi-Arch Push (`login-action` + `build-push-action`):** Authenticates securely via `${{ secrets.DOCKERHUB_USERNAME }}` and `${{ secrets.DOCKERHUB_TOKEN }}` (using `no-cache` on Monday security rebuilds) and pushes `:latest` and immutable `:sha-<commit>` tags to Docker Hub.
 
 ```bash
-cd /Users/sibashish/projects/ai-agentic-workflows
+cd /Users/sibashish/projects/dbre-rag-assistant
 mkdir -p .github/workflows
 
 cat << 'EOF' > .github/workflows/build-dbre-toolbox.yml

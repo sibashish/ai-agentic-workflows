@@ -150,7 +150,7 @@ rm -f /tmp/trust-policy.json
 Separate reusable infrastructure modules (`terraform/modules/`) from isolated environment callers (`terraform/environments/dev` and `prod`):
 
 ```text
-ai-agentic-workflows/
+dbre-rag-assistant/
 └── terraform/
     ├── modules/
     │   └── aurora-pgvector/
@@ -176,7 +176,7 @@ ai-agentic-workflows/
 *   **Zero Hardcoded Secrets (`manage_master_user_password = true`):** Delegates master password generation and rotation directly to **AWS Secrets Manager**.
 
 ### 2.3 Create the Module & Dev Environment Files
-Run this setup inside `/Users/sibashish/projects/ai-agentic-workflows` folder:
+Run this setup inside `/Users/sibashish/projects/dbre-rag-assistant` folder:
 
 ```bash
 mkdir -p terraform/modules/aurora-pgvector terraform/environments/dev
@@ -667,7 +667,7 @@ psql "host=${WRITER_HOST} port=5432 dbname=consensus_db user=dba_admin sslmode=v
 *(Expected output: `ssl = t`, `version = TLSv1.3`.)*
 
 #### Step 4: Save Aurora Settings to `.env` & Install `boto3`
-Append your Aurora cluster endpoint and Secrets Manager ARN to your gitignored `.env` file at the repository root (`/Users/sibashish/projects/ai-agentic-workflows/.env`), and install `boto3` inside `.venv` so Python can fetch your password dynamically at runtime:
+Append your Aurora cluster endpoint and Secrets Manager ARN to your gitignored `.env` file at the repository root (`/Users/sibashish/projects/dbre-rag-assistant/.env`), and install `boto3` inside `.venv` so Python can fetch your password dynamically at runtime:
 
 > **Quick Fix — Refresh Expired AWS CLI Session (`ExpiredToken`):**
 > Browser-based `aws login` sessions and exported `AWS_SESSION_TOKEN` variables expire automatically after ~1 hour. Whenever Terraform or Python (`boto3`) throws `ExpiredToken: The security token included in the request is expired`, run these three commands to refresh your session:
@@ -684,7 +684,7 @@ Append your Aurora cluster endpoint and Secrets Manager ARN to your gitignored `
 
 
 ```bash
-cd /Users/sibashish/projects/ai-agentic-workflows
+cd /Users/sibashish/projects/dbre-rag-assistant
 
 # 1. Export Terraform outputs if not already in your current shell
 WRITER_HOST=$(terraform -chdir=terraform/environments/dev output -raw writer_endpoint)
@@ -711,7 +711,7 @@ pip install boto3
 ---
 
 #### Step 5: Add `get_pg_connection()` to `helper/vector_database_helper_gemini.py`
-Open **`helper/vector_database_helper_gemini.py`** (located at `/Users/sibashish/projects/ai-agentic-workflows/helper/vector_database_helper_gemini.py`) and add `get_aurora_password()` and `get_pg_connection(db_target="docker")`:
+Open **`helper/vector_database_helper_gemini.py`** (located at `/Users/sibashish/projects/dbre-rag-assistant/helper/vector_database_helper_gemini.py`) and add `get_aurora_password()` and `get_pg_connection(db_target="docker")`:
 
 ```python
 import json
@@ -755,7 +755,7 @@ def get_pg_connection(db_target: str = "docker"):
 ---
 
 #### Step 6: Wire `--db-target` into `vectordb_rag_troubleshooting.py` & Test End-to-End
-1. Open **`vectordb_rag_troubleshooting.py`** (at `/Users/sibashish/projects/ai-agentic-workflows/vectordb_rag_troubleshooting.py`) and add `--db-target` to your `argparse.ArgumentParser`:
+1. Open **`vectordb_rag_troubleshooting.py`** (at `/Users/sibashish/projects/dbre-rag-assistant/vectordb_rag_troubleshooting.py`) and add `--db-target` to your `argparse.ArgumentParser`:
    ```python
    parser.add_argument(
        "--db-target",
@@ -776,7 +776,7 @@ def get_pg_connection(db_target: str = "docker"):
 To avoid paying hourly AWS charges (`~$0.073/hr`) while your dev cluster is idle, tear it down cleanly when you finish testing:
 
 ```bash
-cd /Users/sibashish/projects/ai-agentic-workflows/terraform/environments/dev
+cd /Users/sibashish/projects/dbre-rag-assistant/terraform/environments/dev
 eval "\$(aws configure export-credentials --format env)"
 
 terraform destroy -auto-approve \

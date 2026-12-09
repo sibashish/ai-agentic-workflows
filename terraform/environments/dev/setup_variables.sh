@@ -1,4 +1,4 @@
-cd ~/projects/ai-agentic-workflows/terraform/environments/dev
+cd ~/projects/dbre-rag-assistant/terraform/environments/dev
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_CREDENTIAL_EXPIRATION && aws login && eval "$(aws configure export-credentials --format env)"
  
 export AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)

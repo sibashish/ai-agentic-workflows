@@ -29,7 +29,7 @@ Install the official Python client library inside your active virtual environmen
 ### Pinecone Implementation
 1. **Install the official Pinecone v5+ SDK** *(avoid the deprecated `pinecone-client` package)*:
    ```bash
-   cd /Users/sibashish/projects/ai-agentic-workflows
+   cd /Users/sibashish/projects/dbre-rag-assistant
    source .venv/bin/activate
    pip install pinecone
    ```

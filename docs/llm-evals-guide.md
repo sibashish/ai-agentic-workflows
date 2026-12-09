@@ -217,7 +217,7 @@ Run every command from the repo root: `pytest.ini` adds the root to the import p
 ### Step 1: Set up the environment (once)
 
 ```bash
-cd ~/projects/ai-agentic-workflows
+cd ~/projects/dbre-rag-assistant
 source .venv/bin/activate
 pip install -r requirements.txt        # includes pytest
 cp .env.example .env                   # only if .env doesn't exist yet
